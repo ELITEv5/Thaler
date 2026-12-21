@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.20;
+
+import { Script, console } from "forge-std/Script.sol";
+import { Thaler } from "../src/Thaler.sol";
+import { ThalerOracle } from "../src/ThalerOracle.sol";
+import { ThalerVault } from "../src/ThalerVault.sol";
+import { ThalerSortedVaults } from "../src/ThalerSortedVaults.sol";
+import { ThalerLens } from "../src/ThalerLens.sol";
+
+/**
+ * Deploy the Thaler protocol to PulseChain.
+ *
+ *   forge script script/DeployThaler.s.sol:DeployThaler \
+ *     --rpc-url https://pulsechain-rpc.publicnode.com \
+ *     --broadcast --verify
+ *
+ * ── ORDER, AND WHY IT IS THIS ORDER ───────────────────────────────────────
+ *
+ * The token and the oracle each need the vault's address, and the vault needs
+ * both of theirs, so something has to come second. The token and oracle take
+ * the vault by a LATER call (`linkVault`) rather than in their constructors,
+ * and that call is free while no supply exists and no price has been served.
+ * The sorted list needs the vault's address in its constructor and the vault
+ * accepts it afterwards, exactly once.
+ *
+ * ── THE 90 DAYS ───────────────────────────────────────────────────────────
+ *
+ * The deploying key can repoint the vault during the bootstrap window, under a
+ * seven-day timelock, and loses even that power when the window closes on its
+ * own. It is never an admin key over supply: it cannot mint, cannot burn,
+ * cannot pause and cannot touch a position. Judge the vault in production
+ * before the window shuts, then `seal()` both — or simply let the clock do it.
+ */
+contract DeployThaler is Script {
+    // PulseChain addresses. Pool selection and the measurements behind it are
+    // documented in ThalerOracle's header.
+    address constant WPLS = 0xA1077a294dDE1B09bB078844df40758a5D0f9a27;
+    address constant PAIR_DAI_V1 = 0xE56043671df55dE5CDf8459710433C10324DE0aE;
+    address constant PAIR_DAI_V2 = 0x146E1f1e060e5b5016Db0D118D2C5a11A240ae32;
+    address constant PAIR_USDC_V1 = 0x6753560538ECa67617A9Ce605178F788bE7E524E;
+    address constant PAIR_USDC_V2 = 0x8eBe62D5e9D26b637673d91f56900233d6A4910d;
+    address constant PAIR_USDT_V1 = 0x322Df7921F28F1146Cdf62aFdaC0D6bC0Ab80711;
+
+    /// Where the hard ceiling STARTS. Deliberately small: the first weeks are a
+    /// test with real money, not a launch, and this is the one number that
+    /// decides how much can be lost while that is true. Raise it deliberately,
+    /// with production data, inside the 90-day window.
+    uint256 constant INITIAL_DEBT_CEILING = 50_000e18;
+
+    /// The PERMANENT bound on how far that ceiling can ever be raised. Nothing
+    /// reaches past this — not the deployer, not a timelock, not a stolen key.
+    /// Set high enough that the oracle's depth-derived cap, which tracks real
+    /// liquidity, is the long-run constraint rather than this.
+    uint256 constant MAX_DEBT_CEILING = 10_000_000e18;
+
+    /// @notice Multiples of observed pool depth permitted as debt. NOT a growth
+    ///         limit: `maxSafeDebt()` multiplies this by the live rolling
+    ///         minimum of real PulseX stable depth, so capacity rises on its own
+    ///         as that depth rises. What it bounds is the RATIO, which is what
+    ///         stops the spot-divergence arm paying for itself - see the long
+    ///         note in ThalerOracle. Immutable once deployed, bounded above by
+    ///         ThalerOracle.MAX_CAPACITY_MULTIPLIER (100).
+    ///
+    ///         5 against today's measured ~$888k of qualifying depth is a $4.44M
+    ///         cap, far above this deployment's 50,000 THLR ceiling, so it does
+    ///         not bind here. Revisit it deliberately for a launch meant to last.
+    uint256 constant SAFE_CAPACITY_MULTIPLIER = 5;
+
+    function run()
+        external
+        returns (Thaler thaler, ThalerOracle oracle, ThalerVault vault, ThalerSortedVaults sorted, ThalerLens lens)
+    {
+        vm.startBroadcast();
+
+        thaler = new Thaler();
+        oracle = new ThalerOracle(
+            PAIR_DAI_V1, PAIR_DAI_V2, PAIR_USDC_V1, PAIR_USDC_V2, PAIR_USDT_V1, WPLS, SAFE_CAPACITY_MULTIPLIER
+        );
+        vault = new ThalerVault(WPLS, address(thaler), address(oracle), INITIAL_DEBT_CEILING, MAX_DEBT_CEILING);
+
+        sorted = new ThalerSortedVaults(address(vault));
+        vault.setSortedVaults(address(sorted));
+
+        thaler.linkVault(address(vault));
+        oracle.linkVault(address(vault));
+
+        lens = new ThalerLens(address(vault));
+
+        vm.stopBroadcast();
+
+        console.log("Thaler (THLR)   :", address(thaler));
+        console.log("ThalerOracle    :", address(oracle));
+        console.log("ThalerVault     :", address(vault));
+        console.log("SortedVaults    :", address(sorted));
+        console.log("ThalerLens      :", address(lens));
+        console.log("");
+        console.log("deployer        :", thaler.deployer());
+        console.log("bootstrap ends  :", thaler.bootstrapEnds());
+        console.log("oracle price    :", oracle.lastPrice());
+        console.log("debt ceiling    :", vault.effectiveDebtCeiling());
+        console.log("  starts at     :", vault.debtCeiling());
+        console.log("  hard max      :", vault.MAX_DEBT_CEILING());
+        console.log("  adjustable to :", vault.ceilingWindowEnds());
+        console.log("");
+        console.log("POKING: permissionless, 30-minute cooldown, and NO keeper ships with");
+        console.log("  this. That is deliberate. A sparse caller is not a broken one:");
+        console.log("  catch-up consumes up to MAX_CATCHUP_STEPS missed periods - six hours");
+        console.log("  of staircase - in a single call, so twice a day tracks the market as");
+        console.log("  well as every half hour would. Minting advances the oracle too, and");
+        console.log("  a liquidator is paid to walk the staircase down to their position.");
+        console.log("  SO: put poke() in the UI, show the price age next to it, and let the");
+        console.log("  people who need a fresh price produce one. If that proves not to be");
+        console.log("  enough, pay for pokes from a SEPARATE contract - poke() needs no");
+        console.log("  rights here, so an incentive wrapper can never risk this price.");
+        console.log("THEN: judge the vault in production, then seal() the token and oracle.");
+    }
+}
