@@ -291,6 +291,8 @@ contract LossReserveTest is ThalerVaultTestBase {
         assertGt(vault.lossReserve(), 0, "precondition: a reserve exists to get in the way");
         assertGt(vault.surplusBuffer(), 0, "precondition: and a buffer too");
         uint256 plsBefore = alice.balance;
+        (uint256 colOwed,,,) = vault.vaults(alice);
+        assertGt(colOwed, 0, "precondition: there is collateral to get back");
 
         uint256 rounds;
         for (; rounds < 10; rounds++) {
@@ -388,7 +390,18 @@ contract LossReserveTest is ThalerVaultTestBase {
 
         (uint256 col,,,) = vault.vaults(alice);
         assertEq(col, 0, "the position must be closed");
-        assertGt(alice.balance, plsBefore, "and the collateral returned as real PLS");
+
+        // ALL of it, not merely some. `assertGt` would pass on a single wei.
+        // Nothing else in this scenario pays Alice PLS — there is no
+        // liquidation, so she earns no collateral gain as a depositor — so
+        // the increase must be exactly the collateral the vault held.
+        assertEq(
+            alice.balance - plsBefore,
+            colOwed,
+            "every wei of collateral must come back, not just a positive amount"
+        );
+        assertEq(vault.collateralSurplus(alice), 0, "and none left behind unclaimed");
+        assertEq(vault.totalCollateral(), 0, "the vault must hold no borrower collateral");
     }
 
     /// @dev PROVENANCE CHECK for the residue the exit test runs into. I had

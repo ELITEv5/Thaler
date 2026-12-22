@@ -352,6 +352,25 @@ contract ThalerVault is ReentrancyGuard {
 
     uint256 public totalStabilityDeposits;
 
+    /// @dev The epoch in which an address is currently counted, stored as
+    ///      `epoch + 1` so that zero means "not counted".
+    ///
+    ///      MEMBERSHIP, NOT MERELY A BALANCE, and the distinction is the whole
+    ///      point. A full-pool wipe zeroes the count while leaving every
+    ///      individual record and snapshot standing, so after one, a stale
+    ///      record proves nothing about the current epoch: reading it to
+    ///      decide whether an address is already counted silently skips
+    ///      counting a genuine new depositor, and decrementing on it silently
+    ///      removes somebody else's. Either way the count can reach zero while
+    ///      real deposits are in the pool — and residue absorption, which
+    ///      rests entirely on zero meaning "nothing is claimable", would then
+    ///      take money that belongs to a depositor.
+    ///
+    ///      Scoping membership to the epoch fixes both directions at once and
+    ///      keeps the liveness property: entries from a wiped epoch can never
+    ///      affect the current count, so they cannot block settlement either.
+    mapping(address => uint256) internal countedEpoch;
+
     /// @notice How many addresses still have a recorded deposit.
     /// @dev    A CONSERVATIVE UPPER BOUND, and that is what makes it safe to
     ///         act on. It is decremented only when an address's own recorded
@@ -1153,18 +1172,15 @@ contract ThalerVault is ReentrancyGuard {
 
     function provideToStabilityPool(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
-        bool wasDepositor = stabilityDeposits[msg.sender] > 0;
         realizeInterest();
         _harvestAndSnapshot(msg.sender);
 
         IERC20(address(thaler)).safeTransferFrom(msg.sender, address(this), amount);
 
-        // Read before the harvest above could have zeroed them: that is the
-        // state the count reflects.
-        if (!wasDepositor) stabilityDepositorCount++;
-
         stabilityDeposits[msg.sender] += amount;
         totalStabilityDeposits += amount;
+        // After the deposit lands, so the effective claim is non-zero.
+        _countDepositor(msg.sender);
         stabilityDepositTime[msg.sender] = block.timestamp;
 
         emit StabilityDeposit(msg.sender, amount);
@@ -1187,10 +1203,8 @@ contract ThalerVault is ReentrancyGuard {
 
         uint256 remaining = stabilityDeposits[msg.sender];
         if (remaining == 0) {
-            // Wiped out by liquidations; the gain has just been paid. Guarded
-            // because a full-pool wipe already zeroed the count while leaving
-            // this record standing.
-            if (stabilityDepositorCount > 0) stabilityDepositorCount--;
+            // Wiped out by liquidations; the gain has just been paid.
+            _uncountDepositor(msg.sender);
             return;
         }
 
@@ -1198,7 +1212,7 @@ contract ThalerVault is ReentrancyGuard {
         if (take == 0) return;
 
         stabilityDeposits[msg.sender] = remaining - take;
-        if (remaining == take && stabilityDepositorCount > 0) stabilityDepositorCount--;
+        if (remaining == take) _uncountDepositor(msg.sender);
         totalStabilityDeposits -= take;
 
         IERC20(address(thaler)).safeTransfer(msg.sender, take);
@@ -1211,11 +1225,8 @@ contract ThalerVault is ReentrancyGuard {
         realizeInterest();
         _harvestAndSnapshot(msg.sender);
         // The harvest rewrites the recorded deposit to its compounded value,
-        // which liquidations may have taken to zero. Guarded for the same
-        // reason as the withdrawal path.
-        if (stabilityDeposits[msg.sender] == 0 && stabilityDepositorCount > 0) {
-            stabilityDepositorCount--;
-        }
+        // which liquidations may have taken to zero.
+        if (stabilityDeposits[msg.sender] == 0) _uncountDepositor(msg.sender);
     }
 
     /// @dev Every effect lands before the collateral is sent. Re-entry is
@@ -1225,6 +1236,26 @@ contract ThalerVault is ReentrancyGuard {
     ///      the new deposit against the old snapshot and so a gain that had
     ///      already been paid. Nothing here can exploit that; a contract
     ///      integrating with Thaler and reading it mid-transfer could.
+    /// @dev Idempotent within an epoch: counting an address already counted
+    ///      in this one does nothing.
+    function _countDepositor(address a) internal {
+        uint256 e = uint256(currentEpoch) + 1;
+        if (countedEpoch[a] != e) {
+            countedEpoch[a] = e;
+            stabilityDepositorCount++;
+        }
+    }
+
+    /// @dev Only ever removes a membership this epoch actually holds, so an
+    ///      address carrying a record from a wiped epoch cannot decrement a
+    ///      count it was never part of — and the count cannot underflow.
+    function _uncountDepositor(address a) internal {
+        if (countedEpoch[a] == uint256(currentEpoch) + 1) {
+            countedEpoch[a] = 0;
+            stabilityDepositorCount--;
+        }
+    }
+
     function _harvestAndSnapshot(address depositor) internal {
         uint256 gain;
         if (stabilityDeposits[depositor] > 0) {

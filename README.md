@@ -322,15 +322,27 @@ Each distribution floors what it hands depositors; the shortfall stays in
 offset. Settle one and keep the other and you credit it again — measured at
 40,749 wei of credit that does not exist, which is small in value and total in
 effect, because the next withdrawal then underflows and cannot complete at all.
-It is confined to this transition: `PoolShrinkTest` drives the deposit base
-down a billion to one through ordinary withdrawals and claims stay inside the
-balance, because there the residue is still present to cover the offset.
+The one ordinary-shrink scenario that has been tried stays clean —
+`PoolShrinkTest` drives the deposit base down a billion to one through
+ordinary withdrawals and claims stay inside the balance, because there the
+residue is still present to cover the offset. That is one scenario, not a
+proof: it does not establish that the rounding is safe across every supported
+lifecycle, and nobody should read it as one.
 
 A full-pool wipe clears the depositor count, since every claim is zero at that
 instant and no depositor has to return to say so — otherwise the count would
 stay high for ever and residue could never be settled again. Collateral gains
 are untouched by it: they live in `stabilityPoolCollateral` against each
 depositor's snapshot, and `absorbPoolResidue()` cannot reach them.
+
+**Membership is scoped to the epoch, and that is load-bearing.** A wipe zeroes
+the count while leaving every individual record standing, so afterwards a
+stale record proves nothing about the present. Deciding membership by reading
+it silently fails to count a genuine new depositor — the count then reads zero
+with real money in the pool, and absorption takes it. Guarding the decrement
+with `count > 0` prevents an underflow and establishes nothing about who is
+owed. `countedEpoch` makes counting idempotent within an epoch, and uncounting
+possible only for a membership that epoch actually holds.
 
 Be clear about what the reserve does and does not do. It accrues at 0.25% of
 debt per year, so **it is not a backstop in year one** — at the 50,000 THLR
@@ -426,10 +438,10 @@ place to claim it is settled.
 | `src/ThalerLens.sol` | 9,883 | read-only helpers. Holds no state, has no privileges, cannot move a token |
 | `src/VaultLinked.sol` | — | the bootstrap-window state machine shared by token and oracle |
 
-`ThalerVault` is within **449 bytes** of the 24,576-byte limit. The settlement
-work below consumed most of the headroom it had, so the vault is now
-effectively full: the next change to it needs something removed first. Treat
-that as a design constraint, not a number.
+`ThalerVault` is within **412 bytes** of the 24,576-byte limit. The settlement
+work below consumed most of the headroom it had, so the vault is effectively
+full: the next change to it needs something removed first. That constrains
+this implementation — it is not an argument that no other design would fit.
 
 ### The deployer key, and what it cannot do
 
