@@ -155,22 +155,57 @@ Last measured on PulseChain: **4 pools qualifying** against
 off the TWAP. There is no urgency that justifies founding the staircase on a
 bad price.
 
-## 4. Broadcast
+## 4. The key, which the runbook used to skip
+
+The deploying key is not a bystander. For 90 days from the first link it can
+repoint the token's and the oracle's vault pointer, and for 365 days it can
+adjust `debtCeiling` up to `MAX_DEBT_CEILING`. That is a year of live authority
+over a contract holding other people's collateral.
+
+**Sign from hardware.** A keystore file protected by a passphrase is adequate
+for a throwaway testnet key and is not adequate for this one:
 
 ```sh
 forge script script/DeployThaler.s.sol:DeployThaler \
   --rpc-url https://pulsechain-rpc.publicnode.com \
-  --broadcast
+  --ledger            # or --trezor
+```
+
+A keystore account, if hardware is genuinely unavailable — `--account <name>`
+prompts for the passphrase interactively, so the secret never reaches a shell
+history, an environment variable or a file in this repository:
+
+```sh
+cast wallet address --account <name>          # confirm which address it is
+forge script ... --account <name> --sender <that address> --broadcast
+```
+
+**Never `--private-key`, and never a key in `.env`.** A raw key on the command
+line lands in shell history and in the process table. `.gitignore` covers
+`.env` and the abort conditions below check it, but the sound position is that
+the file should not exist.
+
+Fund the key before starting. The last dry run estimated **19,968,126 gas** at
+**2,619,500 gwei**, about **52,300 PLS** — a trivial sum, but a deployment that
+runs out partway leaves some contracts deployed and unlinked, which means
+starting over at new addresses.
+
+## 5. Broadcast
+
+```sh
+forge script script/DeployThaler.s.sol:DeployThaler \
+  --rpc-url https://pulsechain-rpc.publicnode.com \
+  --ledger --broadcast
 ```
 
 **Do not pass `--verify`.** It fails inside forge, not here: forge 1.7.1
 re-encodes the constructor arguments and drops a leading zero byte, handing the
 verifier 223 bytes where `cast abi-encode` produces 224. The deployment is
-unaffected. Verify separately in step 6.
+unaffected. Verify separately in step 7.
 
 Record all five addresses from the console output.
 
-## 5. Verify the wiring before telling anyone
+## 6. Verify the wiring before telling anyone
 
 ```sh
 R=https://pulsechain-rpc.publicnode.com
@@ -185,7 +220,7 @@ cast call $VAULT  "effectiveDebtCeiling()(uint256)" --rpc-url $R
 `lastPokeTime` is set at construction, so the first `poke()` is not accepted
 until `MIN_POKE_INTERVAL` (30 minutes) has passed.
 
-## 6. Verify source on Blockscout
+## 7. Verify source on Blockscout
 
 Each contract separately, with explicit constructor arguments:
 
@@ -206,7 +241,7 @@ forge verify-contract <address> src/ThalerOracle.sol:ThalerOracle \
 Unverified source is not acceptable for a contract asking strangers for
 collateral.
 
-## 7. Judge the vault, then seal
+## 8. Judge the vault, then seal
 
 The window exists to be used, not waited out.
 
@@ -221,7 +256,7 @@ end a power permanently and early. Sealing is the only way a long window
 becomes a short and *enforceable* commitment — nobody can compel it, so until
 it happens users are trusting the key's restraint rather than the code's.
 
-## 8. Day one is not done
+## 9. Day one is not done
 
 These are operational, and none of them is solved by the contract:
 
@@ -251,4 +286,4 @@ Stop and do not broadcast if any of these is true:
 - Any printed parameter differs from section 2.
 - `REVIEW.md`, `REVIEW_TASKS.md` or `.env` would reach a public remote.
 
-After broadcast there is no abort. There is only step 7.
+After broadcast there is no abort. There is only step 8.
