@@ -152,9 +152,18 @@ Two qualifications on that, both real:
   superseded or recovers before it is ever reached. The equivalence is a
   property of the staircase, not of the whole oracle.
 
-Minting and collateral withdrawal advance the oracle too, and a liquidator is
-paid to walk the staircase down to their target, so activity tends to keep it
-fed. A front end should show the price age and make `poke()` a one-click action
+**But `poke()` is the backstop, not the primary mechanism.** Minting,
+withdrawing collateral and BOTH liquidation paths advance the oracle as a side
+effect: `getPriceWithTimestamp()` is vault-only and non-view, so a liquidator
+never has to poke first — their own transaction walks the staircase down to
+their target. That path is also gated at `MIN_TWAP_INTERVAL`, **60 seconds**,
+rather than the 30 minutes `poke()` must wait, so activity keeps the oracle
+within a minute of step maturation while poking alone can be half an hour
+behind. Nobody can rush the staircase either way: steps mature on their own
+clock, and a single call applies up to twelve of them.
+
+So the people most motivated to act are exactly the ones who advance the
+price, and `poke()` exists for stretches of genuinely zero activity. A front end should show the price age and make `poke()` a one-click action
 whenever it gets large.
 
 If you build a front end, put `poke()` in it and show the price age next to it.
@@ -297,28 +306,33 @@ in somebody else's position cannot trap a solvent borrower. Stability Pool
 depositors are unaffected. What changes is not who may claim, but how much
 there is to claim against.
 
-**How do repayment and redemption behave?** Repayment is unchanged. Redemption
-is unchanged *mechanically* — it still pays face value from the riskiest vaults
-— but recording bad debt deletes the debt while leaving the tokens, so total
-supply exceeds total redeemable debt by exactly the loss. **Redemption is
-therefore first-come-first-served.** Everyone can redeem at par until the debt
-runs out; whoever is still holding at that point has nothing to redeem against,
-at any price. There is no queue, no pro-rata haircut, and no priority: it is
-settled by who acts first.
+**How do repayment and redemption behave?** Repayment is unchanged.
+Redemption keeps its ordinary pricing, fee and eligibility rules throughout —
+it pays in collateral at the protocol's price, charges a fee of 0.5% to 10%,
+skips vaults below the liquidation ratio, and requires a live oracle. So
+redemption does **not** pay face value, and total borrower debt is **not** the
+same quantity as currently redeemable capacity.
+
+What a loss changes is not how a redemption behaves but how much there is left
+to redeem against: recording bad debt deletes the debt and leaves the tokens.
+**There is no pro-rata loss-sharing mechanism. Holders remaining once the
+available redemption capacity is exhausted bear the residual shortfall.** No
+queue, no haircut, no priority — it is settled by who acts first.
 
 **What backing can a holder expect?** Below par, by the loss, until somebody
-retires it. Individual positions stay over-collateralised against their own
-debt — that is enforced per vault — but the system's supply no longer has debt
-behind all of it. `settleDebt` and `clearBadDebt` let anyone retire the
+retires it. The system's supply no longer has debt behind all of it. Note that
+individual positions are *checked* at 150% on the way in and liquidatable
+below 110% — they are not guaranteed to stay above water, which is the whole
+reason bad debt can arise in the first place. `settleDebt` and `clearBadDebt` let anyone retire the
 shortfall voluntarily, and `lossReserve` does so automatically as it accrues.
 Neither is profitable. Nobody is obliged.
 
 That is a weaker answer than redistribution, and deliberately so —
 redistribution can cascade, turning one insolvency into several — but it should
-be read as what it is: **the loss is not allocated, it is raced for.** The only
-thing bounding its absolute size is the debt ceiling, which is why the
-permanent hard maximum fixed at deployment is the most consequential number in
-the system. That is a deliberate choice
+be read as what it is: **the loss is not allocated, it is raced for.** The debt ceiling bounds how much can be
+borrowed at any one time, and so how large a single loss event can be — but not
+the cumulative total of losses over the protocol's life, since debt repaid and
+re-borrowed passes through the same ceiling again. That is a deliberate choice
 (redistribution can cascade, turning one insolvency into several) but it is a
 weaker answer, and it remains the largest open question in the design.
 
@@ -490,10 +504,12 @@ their vault pointer.)
 window shuts is frozen for ever — no raise, no lowering — and the token's vault
 pointer is permanent from the first mint, so outgrowing that number later means
 a new token, split liquidity, and every holder's trust reset. A short window
-does not make that safer; it only forces the permanent decision to be taken on
-three months of evidence. A long window costs nothing in flexibility, because
-`sealDebtCeiling()` can end it at any moment: a long window can always become a
-short one, and a short one can never become long.
+does not make that decision better informed; it forces it onto three months of
+evidence. Against that, a short window gives users an **earlier and
+enforceable** commitment to fixed limits, which a long one does not: sealing
+early is the deployer's choice, and nobody can compel it. That is a real cost
+and it is a trade, not a free option — the asymmetry is only that a long window
+*can* become a short one while the reverse is impossible.
 
 What it does cost is that users must tolerate the deployer holding the raise
 power for longer. That cost is bounded, and the bounds are worth stating:

@@ -267,15 +267,19 @@ contract ThalerVault is ReentrancyGuard {
     ///         of operation, which is not long enough to learn whether a CDP
     ///         protocol works. A year gives that decision real evidence.
     ///
-    ///         It costs nothing in flexibility because the power can be
-    ///         surrendered at any moment with `sealDebtCeiling()`: a long
-    ///         window can always become a short one, and a short one can never
-    ///         become long. What it does cost is that users must tolerate the
-    ///         deployer holding the raise power for longer — bounded by the
-    ///         fact that raising is NOT a minting power (it only permits more
-    ///         borrowing against collateral at 150%), that every raise is
-    ///         visible for seven days before it can land, and that lowering
-    ///         stays available the whole time.
+    ///         IT IS A TRADE, NOT A FREE OPTION. The asymmetry is only that a
+    ///         long window CAN become a short one through `sealDebtCeiling()`
+    ///         while the reverse is impossible. Sealing early is the
+    ///         deployer's choice and nobody can compel it, so a short window
+    ///         buys users something a long one does not: an earlier and
+    ///         ENFORCEABLE commitment to fixed limits. The year is chosen
+    ///         deliberately against that cost, not in ignorance of it.
+    ///
+    ///         What bounds the cost: raising is NOT a minting power — it only
+    ///         permits more borrowing against collateral at 150% — every raise
+    ///         is visible for seven days before it can land, lowering stays
+    ///         available throughout, and the oracle's depth-derived cap binds
+    ///         independently of all of it.
     uint256 public constant CEILING_WINDOW = 365 days;
     /// @notice A RAISE waits this long after being proposed, so the change is
     ///         visible on chain before it can take effect.

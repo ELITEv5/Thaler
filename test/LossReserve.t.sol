@@ -534,6 +534,43 @@ contract LossReserveTest is ThalerVaultTestBase {
         assertEq(vault.stabilityDepositorCount(), 0, "and a full one is not");
     }
 
+    /// @dev Pins MIN_PAYABLE_POOL, which unlike RESERVE_CUT_BPS and
+    ///      RESERVE_CAP_BPS has no behavioural coverage elsewhere — those two
+    ///      are exercised by the expected-payout assertions above, which would
+    ///      fail if either changed. This one is only ever compared against, so
+    ///      its value needs an assertion of its own, plus the boundary either
+    ///      side of it.
+    function test_ThePayablePoolThresholdIsPinnedAtItsBoundary() public {
+        assertEq(vault.MIN_PAYABLE_POOL(), 1e14, "a hundred trillion wei");
+
+        _open(alice, 40_000e18, 10_000e18);
+
+        // One wei under the threshold: the pool cannot be paid, so interest
+        // must go to the buffer instead of being credited to nobody.
+        //
+        // The threshold is hoisted into a local FIRST. A getter evaluated as
+        // an argument is a contract call, and a contract call between the
+        // prank and its target consumes the prank — the deposit would come
+        // from the test contract, which holds no THLR.
+        uint256 threshold = vault.MIN_PAYABLE_POOL();
+        vm.prank(alice);
+        vault.provideToStabilityPool(threshold - 1);
+        _warp(365 days);
+        vault.realizeInterest();
+        assertGt(vault.surplusBuffer(), 0, "under the threshold, revenue waits in the buffer");
+
+        uint256 buffered = vault.surplusBuffer();
+
+        // Top up to exactly the threshold: now it is payable.
+        vm.prank(alice);
+        vault.provideToStabilityPool(1);
+        assertEq(vault.totalStabilityDeposits(), threshold, "exactly at it");
+
+        _warp(365 days);
+        vault.realizeInterest();
+        assertEq(vault.surplusBuffer(), buffered, "at the threshold, revenue reaches depositors");
+    }
+
     function test_TheCapTracksOutstandingDebt() public {
         _open(alice, 2000e18, 1000e18);
         assertApproxEqRel(vault.lossReserveCap(), 50e18, 0.01e18, "5% of 1,000 of debt");

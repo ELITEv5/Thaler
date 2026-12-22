@@ -58,9 +58,12 @@ contract DebtCeilingTest is ThalerVaultTestBase {
     function test_ALongWindowCanBeEndedImmediately() public {
         assertFalse(vault.ceilingFrozen(), "precondition: open");
 
-        // This contract IS the deployer here, so no prank is needed — and a
-        // prank would be consumed by the `expectRevert` cheatcode below
-        // before it ever reached the call it was meant for.
+        // This contract IS the deployer here, so no prank is needed. Note
+        // for anyone adding one: `vm.expectRevert` does NOT consume a prank —
+        // Foundry excludes calls to the cheatcode address. What consumes it is
+        // an intervening CONTRACT call, including a getter evaluated as an
+        // argument, so `f(vault.someGetter())` after a prank sends the getter
+        // as the pranked caller and `f` as the test contract.
         vault.sealDebtCeiling();
 
         assertTrue(vault.ceilingFrozen(), "sealing ends it at once");
