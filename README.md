@@ -255,6 +255,64 @@ several) but it is a weaker answer, and it is the single largest open question
 in the design. A reserve funded by a fixed slice of interest regardless of pool
 state would be the obvious improvement, at the cost of Stability Pool yield.
 
+## What you are trusting
+
+No lending contract is trustless just because it is immutable. Thaler's code
+cannot be changed and has no admin over supply, but it still has to get a price
+from somewhere, and that is where the trust went. Stating it in one place
+rather than scattered through the sections above:
+
+**1. Pool liquidity is real and continuously available.** The debt ceiling is
+capped by a rolling 24-hour *minimum* of stable-side depth, which is a deliberate
+choice — flash-supplied liquidity cannot raise a minimum. What it does not prove
+is that the depth existed *between* samples, or what executing against it would
+cost in a stressed market. It bounds the obviously-too-large; it does not measure
+withdrawable liquidity. And the correlation runs the wrong way: selling PLS into
+a pool removes stablecoins from it, so marginal pools fall under the $10,000
+depth floor exactly when the oracle most needs to move.
+
+**2. The reference stablecoins hold their pegs.** Every qualifying pool quotes
+WPLS against a *bridged* stablecoin. Five pools defend against one pool being
+manipulated. They do not defend against the dollar references moving together,
+and a bridge failure or depeg on the stable side moves all of them at once, in
+the same direction, with no disagreement for the median to reject. This is the
+assumption with the least mitigation behind it.
+
+**3. Somebody observes the price.** `poke()` is permissionless and nobody is
+paid to call it on a schedule. The argument that it gets called anyway is an
+incentive argument — the first liquidator is paid to walk the staircase down to
+their target — and incentive arguments are reasoning, not evidence. This one has
+never been tested with real money at risk. Borrowing and collateral withdrawal
+also advance the oracle, which helps, but only while there is activity.
+
+**4. The response timing is survivable.** The staircase admits bad news over
+hours by design. Section "How fast can it recognise a crash?" above puts numbers
+on it: roughly six hours from first observation before a vault opened at 150%
+becomes liquidatable, against a chain that has moved 33% in less. The staircase
+buys protection from wicks and pays for it in exposure to genuine crashes. The
+debt ceiling is what bounds the cost of being wrong about that trade. Nothing
+else does.
+
+### What it does not depend on
+
+Worth naming the other side, because it is the reason for the four above. There
+is no reporter network to trust and no staked oracle whose dispute window has to
+be waited out. The alternative exists on this chain — PulseChain has a
+Tellor-derived reporter oracle, and the closest comparable protocol, Liquid
+Loans, is a Liquity fork whose audit describes a "fetch caller" price path, so
+it is reasonable to read it as reporter-based rather than pool-derived.
+
+There is no upgradeable feed proxy and no aggregator configuration that someone
+else maintains and can change; a Chainlink
+integration, where one exists, is a dependency on maintained external
+infrastructure, and that dependency is normally worth having, but it is a
+dependency. There is no admin key over supply, no pause, no blacklist.
+
+That is a trade, not a victory. Thaler relocated the dependency from a
+reporting network onto the four things above. Whether that is the better trade
+depends on which failure you think is likelier, and this README is not the right
+place to claim it is settled.
+
 ## Contracts
 
 | File | Runtime | Role |
