@@ -122,25 +122,33 @@ interface IUniswapV2Pair {
  * bot, and this is a decision rather than an omission. Three properties make it
  * hold, and each is load-bearing:
  *
- *   1. SPARSE CALLING COSTS NOTHING, UP TO SIX HOURS. Time-proportional
- *      catch-up (change 1 above) means a call that arrives late consumes the
- *      periods it missed, up to MAX_CATCHUP_STEPS — twelve, which is SIX HOURS
- *      of staircase in one call. A caller who shows up at least every six
- *      hours therefore produces exactly the committed price a caller who
- *      showed up every thirty minutes would have.
+ *   1. SPARSE CALLING DEFERS MOVEMENT, IT DOES NOT DESTROY IT. A call applies
+ *      up to MAX_CATCHUP_STEPS — twelve — MATURED step periods at once, and
+ *      then advances `lastStepTime` by EXACTLY the periods it consumed. The
+ *      periods it could not consume are therefore still owed, and the next
+ *      call takes them. Nothing is forfeited. An earlier version of this
+ *      comment said unconsumed periods were "forfeited", which contradicts the
+ *      `lastStepTime` arithmetic three screens below; it was wrong.
  *
- *      Past six hours the catch-up SATURATES and the claim stops holding: the
- *      unconsumed periods are forfeited and the committed price falls behind
- *      the market by whatever the staircase could not cover — at most 30.6%
- *      of a downward move, or 3.14x of an upward one, per call. Twelve hours
- *      between calls is NOT equivalent to thirty minutes, and an earlier
- *      version of this comment claimed it was.
+ *      So the committed price is a function of ELAPSED TIME and the target,
+ *      not of how often anyone called — provided the target holds still. Two
+ *      honest qualifications on that "provided":
  *
- *      Six hours is the number to engineer against. Within it, sparse calling
- *      is a cost in latency; beyond it, it is a lagging price. This is the
- *      property a fixed-step staircase lacks entirely, and lacking it is what
- *      stranded a production TWAP 34.7% above market for a hundred days: there
- *      the error was permanent rather than merely late.
+ *        - A single call cannot apply more than twelve steps, so draining a
+ *          long backlog takes several calls, spread over blocks.
+ *        - Call frequency does change WHICH prices get observed: when the TWAP
+ *          window is read, when a confirmation starts, and whether a target is
+ *          superseded or recovers before it is ever reached. Equivalence is a
+ *          statement about the staircase, not about the whole oracle.
+ *
+ *      What matters operationally: twelve matured steps per call. Do not read
+ *      that as "twelve steps are available the instant a confirmation
+ *      ripens" — at the ripening moment exactly ONE period has matured. See
+ *      the table in `_stepTowardTarget`.
+ *
+ *      This is the property a fixed-step staircase lacks entirely, and lacking
+ *      it is what stranded a production TWAP 34.7% above market for a hundred
+ *      days: there the error was permanent rather than merely deferred.
  *
  *   2. THE PEOPLE WHO NEED A FRESH PRICE CAN PRODUCE ONE. `poke()` is
  *      permissionless and costs one transaction. Everybody who is hurt by a
@@ -785,6 +793,22 @@ contract ThalerOracle is VaultLinked {
     /// @dev Applies up to MAX_CATCHUP_STEPS periods of movement, each identical
     ///      to one unassisted step, and advances `lastStepTime` by exactly the periods
     ///      consumed so none can be spent twice.
+    ///
+    ///      HOW MANY STEPS ARE ACTUALLY AVAILABLE, AND WHEN. `periods` is
+    ///      `((now - base) / STEP_PERIOD) + 1`, so at the instant a
+    ///      confirmation ripens — `now == base` — exactly ONE period has
+    ///      matured. The twelfth becomes available eleven STEP_PERIODs later.
+    ///      For a DOWNWARD move, measured from the moment the oracle first
+    ///      SAW the new target (not from when the market moved):
+    ///
+    ///        4.0h  (confirmation ripens)   1 step    committed  -3.0%
+    ///        4.5h                          2 steps              -5.9%
+    ///        6.0h                          5 steps             -14.1%
+    ///        9.5h  (cap reached)          12 steps             -30.6%
+    ///
+    ///      Anyone quoting "-30.6% in one call at the four-hour mark" has
+    ///      confused the per-call CAP with what has matured by then. The
+    ///      README carried exactly that error.
     function _stepTowardTarget() internal returns (uint256, uint256) {
         uint256 target = pendingUpdate.targetPrice;
         bool targetIsDown = target < lastPrice;
@@ -976,7 +1000,16 @@ contract ThalerOracle is VaultLinked {
         d.priceCumulativeLast = cumulative;
         d.oracleTimestampLast = uint40(block.timestamp);
 
-        return (avg, block.timestamp - tsPair <= MAX_PRICE_AGE, scaledReserve);
+        // Modular, to match the `delta` arithmetic above: `tsPair` is the
+        // pair's truncated uint32 clock, so comparing it against a full-width
+        // `block.timestamp` would read every pool as infinitely stale for one
+        // MAX_PRICE_AGE after the 2106 rollover. Not a deployment risk; it is
+        // a correctness one, and costs nothing to get right.
+        uint32 pairAge;
+        unchecked {
+            pairAge = uint32(block.timestamp) - tsPair;
+        }
+        return (avg, pairAge <= MAX_PRICE_AGE, scaledReserve);
     }
 
     function _spotMedian() internal view returns (uint256 price, uint256 ts) {

@@ -19,6 +19,11 @@ import { MockPair, MockERC20 } from "./mocks/MockPair.sol";
  * direction for collateral.
  */
 contract OracleInitBiasTest is Test {
+    // Also covers the other end of `_tryTWAP`'s clock handling: the pair's
+    // `blockTimestampLast` is a TRUNCATED uint32, so the freshness arm has to
+    // compare it modularly or every pool reads as infinitely stale after the
+    // 2106 rollover.
+
     ThalerOracle internal oracle;
     MockPair[5] internal pairs;
     address internal wpls;
@@ -77,5 +82,44 @@ contract OracleInitBiasTest is Test {
         if (target != 0) console2.log("inflation factor:", target / P0);
 
         assertEq(target, 0, "an unchanged price must not produce a pending target");
+    }
+
+    /// After the uint32 rollover a pool that traded seconds ago must still read
+    /// as fresh. Comparing a full-width `block.timestamp` against the pair's
+    /// truncated clock makes every pool look stale, which drops the valid count
+    /// under MIN_VALID_POOLS and silently stops the oracle updating at all.
+    function test_PoolsStillReadAsFreshAfterTheUint32Rollover() public {
+        uint256 afterWrap = uint256(type(uint32).max) + 1 + 10_000;
+        vm.warp(afterWrap);
+
+        for (uint256 i; i < 5; i++) {
+            pairs[i] = new MockPair(wpls, stable18, R_WPLS, R_STABLE);
+        }
+        oracle = new ThalerOracle(
+            address(pairs[0]),
+            address(pairs[1]),
+            address(pairs[2]),
+            address(pairs[3]),
+            address(pairs[4]),
+            wpls,
+            5
+        );
+        oracle.linkVault(vault);
+
+        // Two minutes later every pool trades, so each is seconds old.
+        vm.warp(block.timestamp + 120);
+        for (uint256 i; i < 5; i++) {
+            pairs[i].sync();
+        }
+
+        vm.prank(vault);
+        oracle.getPriceWithTimestamp();
+
+        // A median was read this block, so its age is zero. If the freshness
+        // comparison were full-width, every pool would have been discarded and
+        // `lastMedianTime` would still sit at the deployment timestamp.
+        assertEq(oracle.medianAge(), 0, "a recently traded pool must count after the rollover");
+        // 1 wei off P0 is Q112 fixed-point rounding in the TWAP, not drift.
+        assertApproxEqAbs(oracle.lastPrice(), P0, 1, "and the price it yields is unchanged");
     }
 }

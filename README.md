@@ -8,7 +8,7 @@ open debt.
 > ### Status: unaudited. Treat it accordingly.
 >
 > These contracts have **not had a paid human audit**. They have had three
-> rounds of automated adversarial review, 432 tests including fork tests against
+> rounds of automated adversarial review, 437 tests including fork tests against
 > live PulseChain state, and stateful invariant campaigns — and every round
 > found real defects the suite had not. The third round found an oracle that
 > inflated its first TWAP by 180x after a quiet pool, and a liquidation path
@@ -83,21 +83,60 @@ quoted against a **bridged** stablecoin, so they share bridge and peg risk. Five
 pools protect against one pool being manipulated. They do not protect against
 the dollar references moving together.
 
+### Measured: the oracle can only update about half the time
+
+A pool counts toward the median only if it holds at least $10,000 of
+stable-side depth **and** traded within the last 5 minutes, and at least three
+must qualify. Measured against live PulseChain over two independent 20-minute
+windows:
+
+| Pool | Passes depth | Passes freshness | Both |
+|---|---:|---:|---:|
+| DAI v1 | 100% | 37% | 37% |
+| DAI v2 | 100% | 55% | 55% |
+| USDC v1 | 100% | 92% | 92% |
+| USDC v2 | **0%** | 40% | **0%** |
+| USDT v1 | 100% | 10% | 10% |
+
+**Fresh quorum held in ~50% of blocks** (51.7% and 50.0% across the two
+windows), with the longest gap 7–10 minutes. Those gaps are well under the
+1-hour staleness limit, so this does not block borrowing in normal conditions.
+But USDC v2 sits at roughly $9,700 against the $10,000 floor and is already
+permanently excluded, and USDT v1 is fresh only a tenth of the time — so the
+oracle effectively depends on DAI v1, DAI v2 and USDC v1 all trading inside the
+same five-minute window.
+
+This is not fixable by choosing different pools. Both PulseX factories were
+checked for every WPLS/stablecoin pair; these five are the only ones with any
+depth, the sixth holding $1,164. Two consequences worth knowing:
+
+- When no quorum exists the staircase does not step at all, because the update
+  path returns early without a median.
+- In a PLS crash the stable-side reserve *falls*, because selling PLS into a
+  pool removes stablecoins from it — so marginal pools drop under the depth
+  floor exactly when the oracle most needs to move.
+
 ### There is no keeper, and that is deliberate
 
 `poke()` is permissionless, has a 30-minute cooldown, and no keeper bot ships
 with this protocol. A sparse caller is not a broken one, but sparseness has a
-hard limit: one call consumes at most **12** missed 30-minute periods, which is
-**6 hours** of movement. Anyone poking at least every 6 hours produces exactly
-the same committed price as somebody poking every half hour. Past 6 hours apart,
-the catch-up saturates and the committed price falls behind the market — by up
-to 30.6% of downward movement or 3.1x of upward movement per call. Minting and
-collateral withdrawal advance the oracle too, and a liquidator is paid to walk
-the staircase down to their target, so in practice activity keeps it fed.
+hard limit: a single call applies at most **12 matured** 30-minute step
+periods. What it cannot consume is **not lost** — `lastStepTime` advances only
+by the periods actually used, so the remainder is still owed and the next call
+takes it. Sparse calling defers movement rather than destroying it.
 
-The number to watch is therefore the gap between pokes, not the number of
-pokes. A front end should show the price age and make `poke()` a one-click
-action whenever it exceeds a couple of hours.
+Two qualifications on that, both real:
+
+- Draining a long backlog needs several calls, because of the 12-step cap.
+- Call frequency still changes *which* prices get observed — when the TWAP
+  window is read, when a confirmation starts, and whether a target is
+  superseded or recovers before it is ever reached. The equivalence is a
+  property of the staircase, not of the whole oracle.
+
+Minting and collateral withdrawal advance the oracle too, and a liquidator is
+paid to walk the staircase down to their target, so activity tends to keep it
+fed. A front end should show the price age and make `poke()` a one-click action
+whenever it gets large.
 
 If you build a front end, put `poke()` in it and show the price age next to it.
 If incentives ever prove necessary, pay for pokes from a *separate* contract —
@@ -149,22 +188,34 @@ A vault opened at exactly 150% is liquidatable after a **26.7%** fall in PLS and
 underwater after **33.3%**. That is not much room, and the oracle admits bad
 news deliberately slowly, so the two have to be read together:
 
-| Time from a sudden crash | Worst price the protocol will liquidate at |
-|---|---|
-| 0–90 min | committed price, unmoved |
-| 90 min | −15% (spot arm opens, hard-clamped to 15% under the committed price) |
-| ~4 h, given one `poke()` | −30.6% of committed, and −41% after the clamp |
+Every row below is measured from the moment the oracle **first observed** the
+move, which is itself later than the market's — it needs a fresh quorum of
+pools and a TWAP read before any clock starts.
 
-The 4-hour figure is the downward confirmation time, and the jump at the end of
-it is large because one call consumes twelve 3% steps at once rather than one.
-So full recognition of a crash takes about **four hours and one poke**, with
-partial recognition at ninety minutes.
+| From first observation | Steps matured | Committed price | Liquidation price |
+|---|---|---|---|
+| 0–90 min | 0, confirming | unmoved | unmoved |
+| 90 min | 0, confirming | unmoved | **−15%** (spot arm opens, clamped) |
+| 4 h (confirmation ripens) | **1** | −3.0% | −17.6% |
+| 6 h | 5 | −14.1% | **−27.0%** ← a 150% vault becomes liquidatable |
+| 9.5 h | 12 (per-call cap) | −30.6% | −41.0% |
 
-That is fast enough for a 150% vault against a crash that takes longer than
-about four hours, and **not** fast enough against one that does 33% inside that
-window. PulseChain has done moves of that size. The honest summary is that the
-staircase trades protection-from-wicks for exposure-to-genuine-crashes, and the
-low debt ceiling is what bounds the cost of being wrong about the trade.
+The step count is `((now − base) / 30 min) + 1`, so **exactly one step has
+matured at the four-hour mark** — twelve is the cap on a single call, not what
+is waiting when the confirmation ripens. The twelfth matures five and a half
+hours after that. An earlier version of this table claimed −41% at four hours;
+it was wrong by about seven hours.
+
+So a vault opened at exactly 150% is not liquidatable until roughly **six hours
+after the oracle sees the move**, and only because the spot arm contributes
+most of that. Without the spot arm — a grind of under 5% divergence rather than
+a crash — it takes until the eleventh step, around **nine hours**.
+
+Against a 33% move inside a few hours, which PulseChain has done, that is not
+fast enough and the position goes underwater. The staircase buys
+protection-from-wicks and pays for it in exposure-to-genuine-crashes. The low
+debt ceiling is what bounds the cost of being wrong about the trade; nothing
+else does.
 
 The poke is the load-bearing assumption. Nobody is paid to make it on a
 schedule — but the first liquidator is paid to make it, because the walk down
@@ -211,7 +262,8 @@ state would be the obvious improvement, at the cost of Stability Pool yield.
 For 90 days after deployment the deploying key may raise the debt ceiling, up to
 a permanent hard maximum fixed at construction. It loses that power when the
 window closes, whether or not anyone acts, and can surrender it early with
-`seal()`.
+`sealDebtCeiling()` on the vault. (`seal()` is a different thing: it lives on
+the token and the oracle, and fixes their vault pointer.)
 
 Repointing the vault is narrower than that window suggests, and deliberately so:
 
