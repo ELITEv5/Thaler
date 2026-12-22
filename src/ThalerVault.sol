@@ -254,7 +254,6 @@ contract ThalerVault is ReentrancyGuard {
 
     /// @notice How long the deployer may adjust `debtCeiling` for. Expires on
     ///         its own; no action is needed to end it.
-    /// @notice How long the deployer may raise the debt ceiling for.
     /// @dev    A YEAR, NOT A QUARTER, AND THE ASYMMETRY IS THE REASON.
     ///         Whatever `debtCeiling` holds when this expires is frozen for
     ///         ever — `ceilingFrozen()` admits no raise and no lowering after
@@ -485,13 +484,25 @@ contract ThalerVault is ReentrancyGuard {
         bool spotPrice
     );
     event LiquidatedFromStabilityPool(
-        address indexed user, uint256 debtOffset, uint256 collateralToPool, uint256 callerTip, address indexed caller
+        address indexed user,
+        uint256 debtOffset,
+        uint256 collateralToPool,
+        uint256 callerTip,
+        address indexed caller
     );
     event Redemption(
-        address indexed redeemer, uint256 thlrRedeemed, uint256 collateralSent, uint256 feeCollateral, uint256 newBaseRateBps
+        address indexed redeemer,
+        uint256 thlrRedeemed,
+        uint256 collateralSent,
+        uint256 feeCollateral,
+        uint256 newBaseRateBps
     );
-    event VaultRedeemedAgainst(address indexed user, uint256 debtCancelled, uint256 collateralTaken, bool closed);
-    event BadDebtCleared(address indexed user, uint256 collateralReturned, uint256 debtRepaid, address indexed caller);
+    event VaultRedeemedAgainst(
+        address indexed user, uint256 debtCancelled, uint256 collateralTaken, bool closed
+    );
+    event BadDebtCleared(
+        address indexed user, uint256 collateralReturned, uint256 debtRepaid, address indexed caller
+    );
     event BadDebtRecorded(address indexed user, uint256 amount);
     event LossReserveFunded(uint256 amount, uint256 cap);
     event LossReserveApplied(uint256 amount);
@@ -647,7 +658,8 @@ contract ThalerVault is ReentrancyGuard {
     ///         difference of basis points and buys exactness in return.
     function debtIndex() public view returns (uint256) {
         unchecked {
-            return PRECISION + (PRECISION * INTEREST_BPS * (block.timestamp - genesis)) / (SECONDS_PER_YEAR * 10_000);
+            return PRECISION + (PRECISION * INTEREST_BPS * (block.timestamp - genesis))
+                / (SECONDS_PER_YEAR * 10_000);
         }
     }
 
@@ -965,7 +977,9 @@ contract ThalerVault is ReentrancyGuard {
         _addCollateral(msg.sender, amount, prevHint, nextHint);
     }
 
-    function _addCollateral(address user, uint256 amount, address prevHint, address nextHint) internal {
+    function _addCollateral(address user, uint256 amount, address prevHint, address nextHint)
+        internal
+    {
         Vault storage v = vaults[user];
         v.collateral += amount;
         v.lastDepositTime = uint64(block.timestamp);
@@ -1004,7 +1018,9 @@ contract ThalerVault is ReentrancyGuard {
     /// @notice THE one path by which system debt grows. Every gate lives here
     ///         exactly once, so no entry point can be added later that quietly
     ///         skips one.
-    function _increaseDebt(address user, uint256 amount, address prevHint, address nextHint) internal {
+    function _increaseDebt(address user, uint256 amount, address prevHint, address nextHint)
+        internal
+    {
         if (amount == 0) revert ZeroAmount();
         if (!isUXSafe()) revert SystemNotSafe();
 
@@ -1089,7 +1105,10 @@ contract ThalerVault is ReentrancyGuard {
         _sendPLS(msg.sender, sent);
     }
 
-    function withdrawWPLS(uint256 amount, address prevHint, address nextHint) external nonReentrant {
+    function withdrawWPLS(uint256 amount, address prevHint, address nextHint)
+        external
+        nonReentrant
+    {
         uint256 sent = _removeCollateral(msg.sender, amount, prevHint, nextHint);
         wpls.safeTransfer(msg.sender, sent);
     }
@@ -1101,7 +1120,9 @@ contract ThalerVault is ReentrancyGuard {
         Vault storage v = vaults[user];
         if (amount == 0) revert ZeroAmount();
         if (amount > v.collateral) revert InsufficientCollateral();
-        if (block.timestamp <= uint256(v.lastDepositTime) + WITHDRAW_COOLDOWN) revert WithdrawCooldown();
+        if (block.timestamp <= uint256(v.lastDepositTime) + WITHDRAW_COOLDOWN) {
+            revert WithdrawCooldown();
+        }
 
         realizeInterest();
 
@@ -1148,7 +1169,9 @@ contract ThalerVault is ReentrancyGuard {
         Vault storage v = vaults[msg.sender];
         uint256 col = v.collateral;
         if (col == 0 && v.debtShares == 0) revert NothingToWithdraw();
-        if (block.timestamp <= uint256(v.lastDepositTime) + WITHDRAW_COOLDOWN) revert WithdrawCooldown();
+        if (block.timestamp <= uint256(v.lastDepositTime) + WITHDRAW_COOLDOWN) {
+            revert WithdrawCooldown();
+        }
 
         uint256 debt = Math.mulDiv(v.debtShares, debtIndex(), PRECISION);
         if (debt > 0) {
@@ -1796,7 +1819,8 @@ contract ThalerVault is ReentrancyGuard {
         uint256 base = Math.mulDiv(repayAmount, PRECISION, price);
         uint256 elapsed = block.timestamp - uint256(v.undercollateralizedSince);
         if (elapsed > AUCTION_TIME) elapsed = AUCTION_TIME;
-        uint256 bonusBps = MIN_BONUS_BPS + ((MAX_BONUS_BPS - MIN_BONUS_BPS) * elapsed) / AUCTION_TIME;
+        uint256 bonusBps =
+            MIN_BONUS_BPS + ((MAX_BONUS_BPS - MIN_BONUS_BPS) * elapsed) / AUCTION_TIME;
 
         reward = base + (base * bonusBps) / 10_000;
         if (reward > v.collateral) reward = v.collateral;
@@ -1943,7 +1967,8 @@ contract ThalerVault is ReentrancyGuard {
         if (debtToOffset == 0) revert StabilityPoolEmpty();
 
         uint256 totalReward = _liquidationReward(user, debtToOffset, price);
-        uint256 tip = (Math.mulDiv(debtToOffset, PRECISION, price) * LIQUIDATION_CALLER_TIP_BPS) / 10_000;
+        uint256 tip =
+            (Math.mulDiv(debtToOffset, PRECISION, price) * LIQUIDATION_CALLER_TIP_BPS) / 10_000;
         if (tip > totalReward) tip = totalReward;
         uint256 poolReward = totalReward - tip;
 

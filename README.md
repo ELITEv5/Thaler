@@ -594,6 +594,16 @@ alone as well as together** — a shared handler can mask a property that fails 
 isolation, and vary `--fuzz-seed`, because a single seed passing proves very
 little.
 
+## Deploying
+
+[`DEPLOY.md`](DEPLOY.md) is the runbook: pre-flight checks, which parameters are
+immutable, the abort conditions, and what to do after the broadcast. Read it
+before running the script, because two things in a Thaler deployment cannot be
+taken back — the token's vault pointer is permanent from the first mint, and the
+oracle's founding price is the spot median of the block the deploy lands in.
+
+There is **no pause function**. A defect found after launch is lived with.
+
 ## Integrating
 
 Four things will bite a front end that does not expect them:

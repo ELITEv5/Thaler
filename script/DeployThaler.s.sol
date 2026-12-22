@@ -42,13 +42,30 @@ import { ThalerLens } from "../src/ThalerLens.sol";
  * The sorted list needs the vault's address in its constructor and the vault
  * accepts it afterwards, exactly once.
  *
- * ── THE 90 DAYS ───────────────────────────────────────────────────────────
+ * ── TWO WINDOWS, NOT ONE ──────────────────────────────────────────────────
  *
- * The deploying key can raise the debt ceiling during the bootstrap window, up
- * to the hard maximum fixed here at construction, and loses that power when
- * the window closes on its own.
+ * They are different lengths, they govern different powers, and the console
+ * output below prints both. Do not read one as the other.
  *
- * Repointing the vault is NARROWER than the window suggests, and the script's
+ *   ceilingWindowEnds  ThalerVault.CEILING_WINDOW, 365 days from THIS deploy.
+ *                      How long the deploying key may adjust `debtCeiling`,
+ *                      up to the hard maximum fixed here at construction.
+ *                      Raising waits seven days from proposal; lowering is
+ *                      immediate. BOTH end together at `ceilingFrozen()` —
+ *                      whatever the ceiling holds when this expires is frozen
+ *                      for ever, in both directions.
+ *
+ *   bootstrapEnds      VaultLinked.BOOTSTRAP_WINDOW, 90 days from the FIRST
+ *                      LINK — so from the `linkVault` calls below, not from
+ *                      the constructors. How long the key may repoint the
+ *                      token's and oracle's vault pointer. Shorter on
+ *                      purpose: repointing a price feed is a sharper power
+ *                      than widening a limit.
+ *
+ * Both expire on their own; no action is needed to end either. Neither is an
+ * admin key over supply.
+ *
+ * Repointing the vault is NARROWER than its window suggests, and the script's
  * ordering is the only chance to get it right. The ORACLE's pointer can be
  * moved freely until it has served its first price, and under a seven-day
  * timelock after that. The TOKEN's cannot be moved at all once the first THLR
@@ -97,15 +114,29 @@ contract DeployThaler is Script {
 
     function run()
         external
-        returns (Thaler thaler, ThalerOracle oracle, ThalerVault vault, ThalerSortedVaults sorted, ThalerLens lens)
+        returns (
+            Thaler thaler,
+            ThalerOracle oracle,
+            ThalerVault vault,
+            ThalerSortedVaults sorted,
+            ThalerLens lens
+        )
     {
         vm.startBroadcast();
 
         thaler = new Thaler();
         oracle = new ThalerOracle(
-            PAIR_DAI_V1, PAIR_DAI_V2, PAIR_USDC_V1, PAIR_USDC_V2, PAIR_USDT_V1, WPLS, SAFE_CAPACITY_MULTIPLIER
+            PAIR_DAI_V1,
+            PAIR_DAI_V2,
+            PAIR_USDC_V1,
+            PAIR_USDC_V2,
+            PAIR_USDT_V1,
+            WPLS,
+            SAFE_CAPACITY_MULTIPLIER
         );
-        vault = new ThalerVault(WPLS, address(thaler), address(oracle), INITIAL_DEBT_CEILING, MAX_DEBT_CEILING);
+        vault = new ThalerVault(
+            WPLS, address(thaler), address(oracle), INITIAL_DEBT_CEILING, MAX_DEBT_CEILING
+        );
 
         sorted = new ThalerSortedVaults(address(vault));
         vault.setSortedVaults(address(sorted));
@@ -124,12 +155,21 @@ contract DeployThaler is Script {
         console.log("ThalerLens      :", address(lens));
         console.log("");
         console.log("deployer        :", thaler.deployer());
-        console.log("bootstrap ends  :", thaler.bootstrapEnds());
         console.log("oracle price    :", oracle.lastPrice());
-        console.log("debt ceiling    :", vault.effectiveDebtCeiling());
+        console.log("");
+        console.log("RELINK WINDOW (token + oracle vault pointer), 90 days:");
+        console.log("  token  until  :", thaler.bootstrapEnds());
+        console.log("  oracle until  :", oracle.bootstrapEnds());
+        console.log("  and the TOKEN's pointer is permanent from the first mint regardless.");
+        console.log("");
+        console.log("CEILING WINDOW (debtCeiling adjustment), 365 days:");
+        console.log("  adjust until  :", vault.ceilingWindowEnds());
         console.log("  starts at     :", vault.debtCeiling());
+        console.log("  effective now :", vault.effectiveDebtCeiling());
         console.log("  hard max      :", vault.MAX_DEBT_CEILING());
-        console.log("  adjustable to :", vault.ceilingWindowEnds());
+        console.log("  raising AND lowering both end at that timestamp.");
+        console.log("  the ceiling caps THLR CREATION. Collateral and Stability Pool");
+        console.log("  deposits are UNCAPPED, so it is not a bound on what is at risk.");
         console.log("");
         console.log("POKING: permissionless, 30-minute cooldown, and NO keeper ships with");
         console.log("  this. That is deliberate. A sparse caller is not a broken one:");

@@ -1,0 +1,235 @@
+# Deploying Thaler
+
+This is the runbook. It exists because the deployment has steps that cannot be
+undone and a founding price that is taken from the block the deploy lands in.
+Read the whole thing before the first command.
+
+Nothing here is a recommendation to deploy. It is what to do *if* that decision
+has been made, and the decision itself is addressed in the README under
+*"What you are trusting"*.
+
+---
+
+## 0. What cannot be undone
+
+Know these before anything else, because no step below recovers them.
+
+- **There is no pause.** No function in `src/` pauses minting, borrowing,
+  liquidation or redemption. A defect found after launch is lived with, not
+  switched off. The only lever is `lowerDebtCeiling()`, and only while the
+  ceiling window is open.
+- **The token's vault pointer is permanent from the first mint.** Not
+  timelocked — forbidden. Repointing would revoke the old vault's permission to
+  burn, and burning is how a borrower repays, so every open position would be
+  trapped. Judge the vault *before anyone borrows*.
+- **`MAX_DEBT_CEILING` and `SAFE_CAPACITY_MULTIPLIER` are immutable.** Fixed in
+  the constructor, unreachable afterwards by anyone, including a stolen key.
+- **The oracle's founding price is the spot median of the deploy block.** The
+  constructor calls `_spotMedian()` and, if it is non-zero, sets `lastPrice`
+  and marks the oracle bootstrapped. Deploying into a manipulated spot bakes
+  that number in as the starting point of the staircase. See step 3.
+- **`setSortedVaults` is accepted once.** A wrong address there is a redeploy.
+
+## 1. Pre-flight
+
+Run all of it. Every line must pass; a failure here is a stop, not a note.
+
+```sh
+cd ~/Thaler
+
+# Shanghai, never cancun — PulseChain does not support MCOPY.
+grep evm_version foundry.toml
+
+# Full suite.
+forge test
+
+# Against live PulseChain, not a fixture.
+forge test --match-contract ForkPulseChain \
+  --fork-url https://pulsechain-rpc.publicnode.com
+
+# Under the 24,576-byte limit, with the headroom printed.
+forge build --sizes
+```
+
+> **Do not run `forge fmt` over this repository.** On forge 1.7.1 it is unsafe
+> here, demonstrably: given
+> `for (uint256 j; j < 5; j++) pairs[j].sync(); // pools keep trading`
+> it emits
+> `for (uint256 j; // pools keep trading j < 5; j++) {`
+> — the loop condition swallowed into the comment. That instance broke
+> compilation loudly, but the failure mode is a formatter relocating a comment
+> across code, which will not always be loud. It is also not idempotent: its
+> own `--check` rejects the `try/catch` indentation it produces.
+>
+> `forge fmt --check` therefore reports a backlog on files that are correct,
+> and is **not** a pre-flight gate. Format a file you have edited, by name, and
+> read the resulting diff.
+
+
+Then the dry run — **no `--broadcast`**:
+
+```sh
+forge script script/DeployThaler.s.sol:DeployThaler \
+  --rpc-url https://pulsechain-rpc.publicnode.com
+```
+
+It must end in `SIMULATION COMPLETE`. Read its console output and check every
+printed number against section 2 before continuing.
+
+## 2. The parameters, and which of them are forever
+
+Set in `script/DeployThaler.s.sol`. Confirm each one deliberately — not by
+noticing it is unchanged.
+
+| Parameter | Value | Changeable after deploy? |
+|---|---|---|
+| `INITIAL_DEBT_CEILING` | 50,000e18 | Yes, within the 365-day ceiling window |
+| `MAX_DEBT_CEILING` | 100,000,000e18 | **No. Immutable.** |
+| `SAFE_CAPACITY_MULTIPLIER` | 5 | **No. Immutable.** |
+| The five PulseX pair addresses | see source | **No. Immutable.** |
+| `WPLS` | `0xA1077a…` | **No. Immutable.** |
+
+Everything else — ratios, cooldowns, interest, the reserve cut, the oracle's
+step period — is a `constant` in `src/` and is fixed by the bytecode.
+
+**The debt ceiling is not a risk bound.** It caps how much THLR can be
+*created*. `depositPLS` and `depositWPLS` check only `MIN_ACTION_AMOUNT`, and
+Stability Pool deposits are uncapped, so collateral and pool deposits are
+unbounded at any ceiling. Anyone sizing launch risk from the 50,000 figure is
+sizing the wrong number.
+
+### The two windows are different lengths
+
+- **Ceiling window — `CEILING_WINDOW`, 365 days from deploy.** The deployer may
+  adjust `debtCeiling` up to `MAX_DEBT_CEILING`. A raise is proposed, waits
+  `CEILING_RAISE_DELAY` (7 days), and must execute inside
+  `CEILING_EXECUTION_WINDOW` (7 days) or be re-proposed. Lowering is immediate.
+  **Both directions end together** at `ceilingFrozen()`; whatever the ceiling
+  holds then is frozen for ever, and it can no longer be lowered either.
+- **Relink window — `BOOTSTRAP_WINDOW`, 90 days from the first link.** The
+  deployer may repoint the token's and oracle's vault pointer. Starts at the
+  `linkVault` calls, not at the constructors. The oracle's pointer moves freely
+  until it has served a price and under a 7-day timelock after; the token's is
+  permanent from the first mint.
+
+Both expire on their own. `sealDebtCeiling()` and `seal()` end them early and
+cannot be reversed.
+
+## 3. Immediately before broadcast: check the founding price
+
+The constructor takes the spot median of its own block as `lastPrice`. Within
+the same hour as the broadcast, confirm the spot median is not diverging from
+the TWAP, and that enough pools qualify:
+
+```sh
+# Against the EXISTING deployed oracle if there is one, or by reading the
+# pairs directly. What matters is the comparison, not the tool.
+cast call <pair> "getReserves()(uint112,uint112,uint32)" \
+  --rpc-url https://pulsechain-rpc.publicnode.com
+```
+
+Last measured on PulseChain: **4 pools qualifying** against
+`MIN_VALID_POOLS = 3` — a one-pool margin — and a depth-derived cap of
+**≈ 4,299,324**. Re-measure; do not reuse that number.
+
+**Abort if** fewer than 4 pools qualify, or the spot median sits materially
+off the TWAP. There is no urgency that justifies founding the staircase on a
+bad price.
+
+## 4. Broadcast
+
+```sh
+forge script script/DeployThaler.s.sol:DeployThaler \
+  --rpc-url https://pulsechain-rpc.publicnode.com \
+  --broadcast
+```
+
+**Do not pass `--verify`.** It fails inside forge, not here: forge 1.7.1
+re-encodes the constructor arguments and drops a leading zero byte, handing the
+verifier 223 bytes where `cast abi-encode` produces 224. The deployment is
+unaffected. Verify separately in step 6.
+
+Record all five addresses from the console output.
+
+## 5. Verify the wiring before telling anyone
+
+```sh
+R=https://pulsechain-rpc.publicnode.com
+cast call $THALER "vault()(address)"        --rpc-url $R   # == vault
+cast call $ORACLE "vault()(address)"        --rpc-url $R   # == vault
+cast call $VAULT  "sortedVaults()(address)" --rpc-url $R   # == sorted
+cast call $THALER "totalSupply()(uint256)"  --rpc-url $R   # == 0, nothing minted
+cast call $ORACLE "lastPrice()(uint256)"    --rpc-url $R   # sane
+cast call $VAULT  "effectiveDebtCeiling()(uint256)" --rpc-url $R
+```
+
+`lastPokeTime` is set at construction, so the first `poke()` is not accepted
+until `MIN_POKE_INTERVAL` (30 minutes) has passed.
+
+## 6. Verify source on Blockscout
+
+Each contract separately, with explicit constructor arguments:
+
+```sh
+forge verify-contract <address> src/ThalerOracle.sol:ThalerOracle \
+  --verifier blockscout \
+  --verifier-url https://api.scan.pulsechain.com/api \
+  --constructor-args $(cast abi-encode "constructor(address,address,address,address,address,address,uint256)" \
+    0xE56043671df55dE5CDf8459710433C10324DE0aE \
+    0x146E1f1e060e5b5016Db0D118D2C5a11A240ae32 \
+    0x6753560538ECa67617A9Ce605178F788bE7E524E \
+    0x8eBe62D5e9D26b637673d91f56900233d6A4910d \
+    0x322Df7921F28F1146Cdf62aFdaC0D6bC0Ab80711 \
+    0xA1077a294dDE1B09bB078844df40758a5D0f9a27 \
+    5)
+```
+
+Unverified source is not acceptable for a contract asking strangers for
+collateral.
+
+## 7. Judge the vault, then seal
+
+The window exists to be used, not waited out.
+
+1. Exercise every borrower path with the deployer's own money, on the live
+   deployment, before inviting anyone: deposit, mint, repay, withdraw, close.
+2. Exercise the Stability Pool: deposit, accrue, claim, withdraw.
+3. Poke the oracle across several step periods and watch the staircase move.
+4. Only then publish the addresses.
+
+`seal()` on the token and oracle, and `sealDebtCeiling()` on the vault, each
+end a power permanently and early. Sealing is the only way a long window
+becomes a short and *enforceable* commitment — nobody can compel it, so until
+it happens users are trusting the key's restraint rather than the code's.
+
+## 8. Day one is not done
+
+These are operational, and none of them is solved by the contract:
+
+- **Poking.** Permissionless, 30-minute cooldown, and no keeper ships with
+  this — deliberately. A sparse caller defers movement, it does not destroy
+  it: a call applies up to `MAX_CATCHUP_STEPS` matured periods and advances
+  `lastStepTime` only by what it used. Minting and collateral withdrawal
+  advance the oracle too, and a liquidator is paid to walk the staircase down
+  to their position. But `getLiquidationPrice()` is `view`, so spot-mode
+  liquidation reads whatever the last poke left. Put `poke()` in the UI with
+  the price age beside it. If that proves insufficient, pay for pokes from a
+  **separate** contract — `poke()` needs no rights, so an incentive wrapper
+  can never endanger the price.
+- **Liquidator turnout.** Untested with real money. Nothing compels anyone.
+- **Stability Pool depth.** May stay at zero. Liquidation then falls to the
+  other paths, which are slower.
+- **Oracle margin.** Four qualifying pools against a minimum of three.
+- **Uncovered loss.** The policy races rather than allocates; see the README.
+
+## Abort conditions
+
+Stop and do not broadcast if any of these is true:
+
+- Any pre-flight command fails (`forge fmt --check` excepted — see step 1).
+- The dry run does not reach `SIMULATION COMPLETE`.
+- Fewer than 4 pools qualify, or the spot median diverges from the TWAP.
+- Any printed parameter differs from section 2.
+- `REVIEW.md`, `REVIEW_TASKS.md` or `.env` would reach a public remote.
+
+After broadcast there is no abort. There is only step 7.
