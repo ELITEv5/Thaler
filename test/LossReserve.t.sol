@@ -257,6 +257,186 @@ contract LossReserveTest is ThalerVaultTestBase {
         bad = reserveBefore - vault.lossReserve();
     }
 
+    /// @dev THE ACCEPTANCE CRITERION, and it is NOT YET MET. A complete exit
+    ///      means zero debt, zero reserve and collateral returned, with no
+    ///      fresh borrowing and no manufactured bad debt to unlock it. The
+    ///      reserve half now works; a second, older obstacle does not, and
+    ///      this test states both rather than claiming the first is the whole
+    ///      story. See the assertions at the end.
+    ///
+    ///      Convergence toward zero is not enough on its own, because the
+    ///      contract forbids the intermediate states. `repay` rejects a
+    ///      remainder under MIN_DEBT and `closeVault` wants the whole debt in
+    ///      hand, so a reserve holding 5% at the bottom leaves a borrower who
+    ///      can neither repay partially nor close. That is why the cap
+    ///      collapses to zero below MIN_DEBT rather than merely shrinking.
+    ///
+    ///      The loop is also the real procedure a last borrower would follow,
+    ///      and it is worth noticing that it needs the Stability Pool: the
+    ///      buffer can only be moved by `sweepSurplusToPool()`, which needs a
+    ///      depositor, and the borrower can be that depositor with the THLR
+    ///      they already hold.
+    function test_ASoleBorrowerStillCannotCompletelyExit() public {
+        _open(alice, 4000e18, 1000e18);
+        _warp(365 days);
+        vault.realizeInterest();
+
+        assertGt(vault.lossReserve(), 0, "precondition: a reserve exists to get in the way");
+        assertGt(vault.surplusBuffer(), 0, "precondition: and a buffer too");
+        uint256 plsBefore = alice.balance;
+
+        uint256 rounds;
+        for (; rounds < 10; rounds++) {
+            if (vault.debtOf(alice) == 0) break;
+
+            vault.releaseExcessReserve();
+
+            // Pull back everything the protocol is holding on the borrower's
+            // behalf. Three places, and all three matter:
+            //   - `lossReserve`, released above once the cap no longer covers it
+            //   - `surplusBuffer`, which only `sweepSurplusToPool()` can move,
+            //     and only when the pool has a depositor
+            //   - the pool itself, where both of the above land
+            if (vault.surplusBuffer() > 0 && vault.totalStabilityDeposits() == 0) {
+                uint256 spare = thlr.balanceOf(alice);
+                if (spare > 0) {
+                    vm.prank(alice);
+                    vault.provideToStabilityPool(spare < 1e15 ? spare : 1e15);
+                }
+            }
+            if (vault.surplusBuffer() > 0 && vault.totalStabilityDeposits() > 0) {
+                vault.sweepSurplusToPool();
+            }
+            if (vault.getCompoundedStabilityDeposit(alice) > 0) {
+                _warp(vault.SP_WITHDRAW_COOLDOWN() + 1);
+                // REALIZE FIRST, then read, then withdraw — all at one
+                // timestamp. `withdrawFromStabilityPool` realizes interest
+                // itself, so reading beforehand leaves a cooldown's worth of
+                // freshly credited fees behind every single time, and the
+                // cycle never catches up. Read BEFORE the prank too: a
+                // staticcall consumes it.
+                vault.realizeInterest();
+                uint256 deposited = vault.getCompoundedStabilityDeposit(alice);
+                vm.prank(alice);
+                vault.withdrawFromStabilityPool(deposited);
+            }
+
+            vault.realizeInterest();
+            uint256 debt = vault.debtOf(alice);
+            uint256 held = thlr.balanceOf(alice);
+
+            if (held >= debt) {
+                vm.prank(alice);
+                vault.closeVault();
+                break;
+            }
+
+            // Leave a hair above MIN_DEBT: the share conversion rounds up, so
+            // repaying exactly `debt - MIN_DEBT` can land a wei under the
+            // floor and be refused.
+            uint256 floor_ = vault.MIN_DEBT() + 1e15;
+            uint256 headroom = debt > floor_ ? debt - floor_ : 0;
+
+            // KEEP A SEED. `sweepSurplusToPool()` needs a depositor, and the
+            // only way to become one is to hold THLR — so a borrower who
+            // repays down to a zero balance while the buffer still holds
+            // tokens can no longer reach them, and with no other holder in
+            // existence nobody can do it for them. Retaining a dust amount
+            // avoids it. This is a real liveness quirk of the buffer, not of
+            // the reserve, and it predates both; it is recorded here because
+            // this is the test that would have hidden it.
+            uint256 seed = 1e15;
+            uint256 spendable = held > seed ? held - seed : 0;
+            uint256 amount = spendable < headroom ? spendable : headroom;
+            if (amount == 0) break; // stuck: the assertions below will say so
+            vm.prank(alice);
+            vault.repay(amount, address(0), address(0));
+        }
+
+        // THE RESERVE EMPTIES. The cap collapsing below MIN_DEBT works: the
+        // reserve releases in full and is no longer what holds the borrower.
+        assertEq(vault.lossReserve(), 0, "nothing may be left trapped in the reserve");
+        assertEq(vault.badDebtAccumulated(), 0, "and nothing written off to get there");
+
+        // AND THE EXIT STILL DOES NOT COMPLETE, for a different and sharper
+        // reason, pinned here so that nobody reads the reserve fix as having
+        // settled wind-down.
+        //
+        // `totalStabilityDeposits` can be non-zero while NO depositor can
+        // claim any of it: the product-sum accounting leaves an unowned
+        // residue behind. Both `_distributeFee` and `_releaseExcessReserve`
+        // test `deposits == 0` to decide whether there is anybody to pay — so
+        // a few wei of unowned residue makes that test read "yes", and the
+        // released reserve is credited to nobody. Here three wei of residue
+        // strands two and a half THLR.
+        //
+        // Supply always equals debt, so stranded tokens are tokens the last
+        // borrower needs and cannot get. `repay` will not go below MIN_DEBT
+        // and `closeVault` wants the whole debt, so the position stops with
+        // its collateral locked.
+        //
+        // NOT FIXED HERE. The fix is a specification question first — who owns
+        // rounding residue, and what "there is somebody to pay" should mean in
+        // the zero-depositor and final-borrower states — and only then an
+        // implementation one. Changing the pool's share math the same day is
+        // precisely the habit that produced the last two defects.
+        assertEq(
+            vault.getCompoundedStabilityDeposit(alice), 0, "nobody can claim what the pool holds"
+        );
+        assertGt(vault.totalStabilityDeposits(), 0, "yet the pool holds something");
+
+        uint256 shortfall = vault.debtOf(alice) - thlr.balanceOf(alice);
+        assertApproxEqAbs(
+            shortfall,
+            vault.totalStabilityDeposits(),
+            2,
+            "and the gap is exactly what was credited to nobody"
+        );
+
+        (uint256 col,,,) = vault.vaults(alice);
+        assertGt(col, 0, "so the collateral stays locked, for want of that dust");
+        assertEq(alice.balance, plsBefore, "none of it comes back");
+    }
+
+    /// @dev PROVENANCE CHECK for the residue the exit test runs into. I had
+    ///      claimed it was inherited from the Liquity port rather than caused
+    ///      by the reserve; that was an assertion, not a measurement, so here
+    ///      is the measurement.
+    ///
+    ///      Nothing here touches `lossReserve`: one depositor, fee
+    ///      distribution, one full withdrawal. If the pool still holds
+    ///      something no depositor can claim, the residue is a property of
+    ///      `_creditFeeToPool`'s rounding and predates every reserve change.
+    function test_WhereThePoolResidueComesFrom() public {
+        _open(alice, 40_000e18, 10_000e18);
+        vm.prank(alice);
+        vault.provideToStabilityPool(1000e18);
+
+        _warp(365 days);
+        vault.realizeInterest();
+
+        _warp(vault.SP_WITHDRAW_COOLDOWN() + 1);
+
+        // REALIZE FIRST. `withdrawFromStabilityPool` realizes interest itself,
+        // which credits fresh fees to this very depositor AFTER the amount was
+        // read — so reading before realizing always leaves a cooldown's worth
+        // of interest behind, and repeating the cycle never catches up.
+        vault.realizeInterest();
+        uint256 deposited = vault.getCompoundedStabilityDeposit(alice);
+        vm.prank(alice);
+        vault.withdrawFromStabilityPool(deposited);
+
+        assertEq(vault.getCompoundedStabilityDeposit(alice), 0, "the sole depositor is fully out");
+
+        // ...and the pool is NOT empty. A thousand wei, owed to nobody, with
+        // no reserve involved in producing it. The residue is a property of
+        // `_creditFeeToPool`'s rounding, which the reserve work did not touch
+        // — the reserve only changes how much flows through it. What the
+        // reserve DID add is a second consumer of the faulty `deposits == 0`
+        // test, which is how a thousand wei comes to strand whole THLR.
+        assertEq(vault.totalStabilityDeposits(), 1000, "an unowned residue is left behind");
+    }
+
     function test_TheCapTracksOutstandingDebt() public {
         _open(alice, 2000e18, 1000e18);
         assertApproxEqRel(vault.lossReserveCap(), 50e18, 0.01e18, "5% of 1,000 of debt");

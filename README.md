@@ -256,6 +256,13 @@ it in `badDebtAccumulated` and stops pretending the position exists. From there:
   separate balance from `surplusBuffer` for one specific reason:
   `sweepSurplusToPool()` is a permissionless drain, so a reserve kept in the
   buffer would be handed to depositors by any passer-by.
+- **The cap is zero below 100 THLR of system debt.** 5% of debt is less than
+  `MIN_DEBT` once debt falls under 100 THLR, and a cap smaller than the
+  smallest allowed position cannot be settled around: the borrower could
+  neither repay partially (the remainder would be under `MIN_DEBT`) nor close
+  (which wants the whole debt). So the cap collapses to zero there, which also
+  stops accrual. Deliberate, and stated because it is a real discontinuity: a
+  protocol below 100 THLR of debt keeps no reserve at all.
 - **But a one-way reserve would be a trap, so there is a valve.** Interest is
   minted the moment it is owed, which means supply always equals debt — so any
   token held somewhere unreachable is a token some borrower needs and cannot
@@ -280,6 +287,18 @@ answer for is a loss **beyond** the reserve: that one is assigned to nobody and
 is diluted across every THLR holder as a reduction in backing per token. That is a deliberate choice
 (redistribution can cascade, turning one insolvency into several) but it is a
 weaker answer, and it remains the largest open question in the design.
+
+**Wind-down is NOT yet demonstrated, and this is an open defect.** The reserve
+releases correctly, but a borrower winding down still cannot finish. The
+Stability Pool's product-sum accounting leaves an unowned rounding residue, so
+`totalStabilityDeposits` can be non-zero while no depositor can claim any of
+it — and the code decides whether there is anybody to pay by testing
+`deposits == 0`, which that residue makes false. Tokens then get credited to
+nobody. Measured: three wei of residue stranding two and a half THLR, and with
+it a position that can be neither repaid below `MIN_DEBT` nor closed. Supply
+always equals debt, so stranded tokens are tokens the last borrower needs and
+cannot obtain. `test_ASoleBorrowerStillCannotCompletelyExit` pins it. Do not
+deploy against this.
 
 Be clear about what the reserve does and does not do. It accrues at 0.25% of
 debt per year, so **it is not a backstop in year one** — at the 50,000 THLR

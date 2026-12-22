@@ -1381,7 +1381,25 @@ contract ThalerVault is ReentrancyGuard {
     /// @notice The share of outstanding debt at which `lossReserve` stops
     ///         accruing and depositors take the whole fee again.
     function lossReserveCap() public view returns (uint256) {
-        return (totalDebt() * RESERVE_CAP_BPS) / 10_000;
+        uint256 cap = (totalDebt() * RESERVE_CAP_BPS) / 10_000;
+
+        // ── THE MIN_DEBT BOUNDARY ───────────────────────────────────────────
+        // Below this the cap is unsettleable and would strand the last
+        // borrower, so it collapses to zero and the reserve is released whole.
+        //
+        // Geometric convergence is not enough on its own, because the contract
+        // forbids the states it would have to pass through. With debt at 5
+        // THLR the cap is 0.25, so the borrower can reach only 4.75: a partial
+        // repayment would leave 0.25 of debt, which `repay` rejects as below
+        // MIN_DEBT, and `closeVault` wants the whole 5. Neither call can
+        // succeed and the collateral is locked for ever. The reserve must
+        // therefore stop existing before the debt becomes too small to settle
+        // around it, not merely shrink in proportion to it.
+        //
+        // A reserve below MIN_DEBT is worth nothing as a backstop anyway, and
+        // reaching here at all means system debt is under 100 THLR — a
+        // protocol that has already wound down.
+        return cap < MIN_DEBT ? 0 : cap;
     }
 
     /// @notice Return reserve above the cap to depositors.
