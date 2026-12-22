@@ -277,8 +277,10 @@ contract ThalerVault is ReentrancyGuard {
     ///         What bounds the cost: raising is NOT a minting power — it only
     ///         permits more borrowing against collateral at 150% — every raise
     ///         is visible for seven days before it can land, lowering stays
-    ///         available throughout, and the oracle's depth-derived cap binds
-    ///         independently of all of it.
+    ///         available throughout the window — though it ENDS WITH IT, since
+    ///         `ceilingFrozen()` gates both directions, so the window closing
+    ///         is not a one-way ratchet down — and the oracle's depth-derived
+    ///         cap binds independently of all of it.
     uint256 public constant CEILING_WINDOW = 365 days;
     /// @notice A RAISE waits this long after being proposed, so the change is
     ///         visible on chain before it can take effect.

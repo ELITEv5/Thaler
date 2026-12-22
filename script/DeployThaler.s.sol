@@ -88,9 +88,16 @@ contract DeployThaler is Script {
     address constant PAIR_USDT_V1 = 0x322Df7921F28F1146Cdf62aFdaC0D6bC0Ab80711;
 
     /// Where the hard ceiling STARTS. Deliberately small: the first weeks are a
-    /// test with real money, not a launch, and this is the one number that
-    /// decides how much can be lost while that is true. Raise it deliberately,
-    /// with production data, inside the ceiling window.
+    /// test with real money, not a launch.
+    ///
+    /// IT IS NOT A BOUND ON WHAT CAN BE LOST, and an earlier version of this
+    /// comment said it was. The ceiling caps THLR CREATION. `depositPLS` and
+    /// `depositWPLS` check only MIN_ACTION_AMOUNT, and Stability Pool deposits
+    /// are not capped at all, so the collateral and deposits exposed at any
+    /// ceiling are unbounded. Sizing launch risk from this number sizes the
+    /// wrong thing.
+    ///
+    /// Raise it deliberately, with production data, inside the ceiling window.
     uint256 constant INITIAL_DEBT_CEILING = 50_000e18;
 
     /// The PERMANENT bound on how far that ceiling can ever be raised. Nothing

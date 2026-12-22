@@ -64,6 +64,42 @@ Two mechanisms hold the peg:
 Borrowers are held in a doubly-linked list ordered by risk, so finding the
 riskiest position is O(1) rather than a scan.
 
+### What a Stability Pool depositor actually earns
+
+**There is no advertised rate, and the interest share is not an APY on your
+deposit.** Interest is charged at 1%/year on *total debt*; a quarter of it is
+retained against losses until `lossReserve` reaches 5% of debt, after which
+depositors take all of it. So the interest arm pays:
+
+```
+0.75% × (totalDebt / totalStabilityDeposits)   per year
+1.00% × (totalDebt / totalStabilityDeposits)   once the reserve is capped
+```
+
+That ratio is the whole story and it cuts both ways. A pool half the size of
+total debt earns 1.5%/yr from interest; a pool twice the size earns 0.375%.
+Deposits are not capped, so nothing stops the pool growing until the interest
+share is negligible — a depositor's return falls as other depositors arrive,
+which is the opposite of how a quoted rate behaves.
+
+The interest arm is also not the main one. **The real return is the
+liquidation discount**: absorbing a liquidation hands depositors collateral
+worth 2–5% more than the debt it cancels, scaled by how long the position sat
+undercollateralised. That is episodic rather than continuous, it depends
+entirely on there being liquidations to absorb, and it is only a gain if the
+collateral is worth what the oracle says it is.
+
+And depositors are the ones who absorb a loss first. A deposit shrinks every
+time it offsets debt; in an orderly liquidation the collateral received more
+than covers it, and in a disorderly one it does not. See *Who absorbs a loss
+the collateral cannot cover?* below — the pool is the first line, not a
+protected tranche. While the pool is empty, revenue accrues to `surplusBuffer`
+and is swept to whoever deposits next.
+
+None of this is a projection. It is the arithmetic the contract performs, and
+the inputs — debt, deposits, liquidation frequency — are not knowable in
+advance.
+
 ## The oracle, and why it is the interesting part
 
 PulseChain has no Chainlink. The price has to be built from the only thing the
@@ -548,13 +584,17 @@ place to claim it is settled.
 | File | Runtime | Role |
 |---|---|---|
 | `src/Thaler.sol` | 11,815 | the ERC20 + EIP-2612. Mint and burn only by the linked vault; cannot burn an unapproved balance |
-| `src/ThalerOracle.sol` | 15,263 | WPLS/USD from five PulseX pools; reserve-weighted median of TWAPs, asymmetric staircase |
-| `src/ThalerVault.sol` | 24,127 | borrowing, liquidation, Stability Pool, redemption |
+| `src/ThalerOracle.sol` | 15,257 | WPLS/USD from five PulseX pools; reserve-weighted median of TWAPs, asymmetric staircase |
+| `src/ThalerVault.sol` | 24,138 | borrowing, liquidation, Stability Pool, redemption |
 | `src/ThalerSortedVaults.sol` | 3,122 | borrowers ordered by risk; `getLast()` is the redemption target |
 | `src/ThalerLens.sol` | 9,883 | read-only helpers. Holds no state, has no privileges, cannot move a token |
 | `src/VaultLinked.sol` | — | the bootstrap-window state machine shared by token and oracle |
+| `src/ThalerMetadata.sol` | — | the brand mark as a base64 data URI, `pure`, inlined into the token |
 
-`ThalerVault` is within **412 bytes** of the 24,576-byte limit. The settlement
+Figures are `forge build --sizes` runtime bytes at the commit that last changed
+them; re-read them rather than trusting this table.
+
+`ThalerVault` is within **438 bytes** of the 24,576-byte limit. The settlement
 work below consumed most of the headroom it had, so the vault is effectively
 full: the next change to it needs something removed first. That constrains
 this implementation — it is not an argument that no other design would fit.
