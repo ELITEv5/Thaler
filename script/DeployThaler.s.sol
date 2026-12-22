@@ -104,6 +104,37 @@ contract DeployThaler is Script {
     /// reaches past this — not the deployer, not a timelock, not a stolen key.
     /// Set high enough that the oracle's depth-derived cap, which tracks real
     /// liquidity, is the long-run constraint rather than this.
+    ///
+    /// IT IS NOT A RISK PARAMETER. IT IS A KEY-CONTAINMENT PARAMETER, and the
+    /// difference decides what number belongs here.
+    ///
+    /// It does not appear in `effectiveDebtCeiling()`, which is
+    /// min(oracle.maxSafeDebt(), debtCeiling). It bounds only how high
+    /// `debtCeiling` can be RAISED. Against measured PulseX depth the oracle's
+    /// cap is around 4.4M, so even a `debtCeiling` at this maximum would leave
+    /// the depth cap binding more than twenty times lower. Raising this number
+    /// therefore loosens nothing today, and lowering it would not tighten
+    /// anything either.
+    ///
+    /// What it does bound is a COMPROMISED DEPLOYER KEY during the 365-day
+    /// ceiling window, in a future where PulseX depth has grown enough that
+    /// `maxSafeDebt` no longer binds. That is the only scenario in which this
+    /// constant ever does any work, and it is the reason not to set it to
+    /// type(uint256).max, which the constructor would accept.
+    ///
+    /// Liquity V1 has NO ceiling of any kind: a 110% minimum collateral ratio
+    /// and Recovery Mode below a 150% TCR are its entire answer to "how much
+    /// can be minted". Thaler could copy that, and the reason not to is that
+    /// Liquity can omit a ceiling because NOBODY EXISTS WHO COULD RAISE ONE —
+    /// it has no governance and no admin key. This has a deployer key for a
+    /// year. The ceiling exists because the key exists.
+    ///
+    /// So the Liquity-shaped end state is not a larger number here. It is
+    /// `seal()` and `sealDebtCeiling()`, after which there is no key, this
+    /// constant stops mattering, and the comparison becomes apt: collateral
+    /// ratio and system health doing the work, exactly as Liquity does it.
+    ///
+    /// Confirmed deliberately before deployment, not inherited.
     uint256 constant MAX_DEBT_CEILING = 100_000_000e18;
 
     /// @notice Multiples of observed pool depth permitted as debt. NOT a growth

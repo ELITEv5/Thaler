@@ -84,7 +84,7 @@ noticing it is unchanged.
 | Parameter | Value | Changeable after deploy? |
 |---|---|---|
 | `INITIAL_DEBT_CEILING` | 50,000e18 | Yes, within the 365-day ceiling window |
-| `MAX_DEBT_CEILING` | 100,000,000e18 | **No. Immutable.** |
+| `MAX_DEBT_CEILING` | 100,000,000e18 | **No. Immutable.** Bounds only how high `debtCeiling` can be raised, not `effectiveDebtCeiling`. A key-containment bound, not a risk bound — see the long note in the script. |
 | `SAFE_CAPACITY_MULTIPLIER` | 5 | **No. Immutable.** |
 | The five PulseX pair addresses | see source | **No. Immutable.** |
 | `WPLS` | `0xA1077a…` | **No. Immutable.** |
