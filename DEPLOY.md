@@ -185,10 +185,76 @@ line lands in shell history and in the process table. `.gitignore` covers
 `.env` and the abort conditions below check it, but the sound position is that
 the file should not exist.
 
-Fund the key before starting. The last dry run estimated **19,968,126 gas** at
-**2,619,500 gwei**, about **52,300 PLS** — a trivial sum, but a deployment that
-runs out partway leaves some contracts deployed and unlinked, which means
-starting over at new addresses.
+### Use two wallets, and fund them differently
+
+**The deploying key should deploy and then seal. Nothing else.** It needs no
+special position in the protocol, because it has none: there are exactly seven
+deployer-gated functions —
+
+| contract | deployer-only |
+|---|---|
+| `Thaler` and `ThalerOracle` (via `VaultLinked`) | `linkVault`, `proposeVault`, `cancelVaultChange`, `seal` |
+| `ThalerVault` | `lowerDebtCeiling`, `proposeDebtCeilingRaise`, `sealDebtCeiling` |
+
+— and **every user path is permissionless.** Seventeen vault entry points take
+no caller check at all: deposit, mint, repay, withdraw, close, Stability Pool
+in and out, redeem, both liquidation paths, `clearAuctionClock`,
+`releaseExcessReserve`, `sweepSurplusToPool`. So is `poke()`. So is
+`executeDebtCeilingRaise`, deliberately — the timelock is the protection and
+whoever pays the gas changes nothing the deployer did not already commit to in
+public.
+
+**Which means step 8 does not need the deploying key, and should not use it.**
+Exercise the protocol from an ordinary wallet, exactly as a user will. Fund
+accordingly:
+
+| wallet | needs | why |
+|---|---|---|
+| **deployer** | ~52,700 PLS | 19,968,126 gas for the deployment, plus ~400 PLS for three sealing transactions. That is all it ever has to pay for. |
+| **a test wallet** | ~10,000,000 PLS (~$50) | the collateral for step 8: two vaults at 300%, a Stability Pool deposit, and the maintenance calls |
+
+The collateral is the part that costs something, and it is a different order of
+magnitude from the gas — `MIN_DEBT` is 5 THLR, so the smallest vault the
+contract will open needs $7.50 of collateral at 150%, and a position at exactly
+150% is immediately liquidatable, so a real test wants 300%. **A deployer key
+funded with twenty times the deploy gas can still be unable to open a single
+vault.** Keeping the collateral in a separate wallet removes that confusion
+entirely, and keeps the key that holds a year of authority doing the minimum.
+
+Fund before the deploy, not after — a deployment that runs out of gas partway
+leaves contracts deployed and unlinked, which means starting over at new
+addresses.
+
+### Making "deploy only" true in the code
+
+Holding the key back is a policy. `seal()` makes it a property. Three
+transactions end every deployer power permanently:
+
+```sh
+cast send $THALER "seal()"            # token pointer, frozen for ever
+cast send $ORACLE "seal()"            # oracle pointer, frozen for ever
+cast send $VAULT  "sealDebtCeiling()" # ceiling frozen at its current value
+```
+
+**Order matters and the mistake is irreversible.** Sealing removes the ability
+to repoint a wrong vault, so it comes AFTER step 8, not before. Seal early and
+a deployment error is permanent; never seal and users are trusting restraint
+rather than code until the windows expire on their own.
+
+### Know your addresses before you broadcast
+
+Contract addresses are `CREATE(deployer, nonce)`, so they are determined by the
+key's nonce and computable in advance:
+
+```sh
+for n in 0 1 2 3 7; do cast compute-address <deployer> --nonce $n; done
+```
+
+Nonces 0–3 are Thaler, ThalerOracle, ThalerVault and ThalerSortedVaults;
+4, 5 and 6 are the `setSortedVaults` and two `linkVault` calls; 7 is
+ThalerLens. **The prediction holds only while the nonce is what you assumed, so
+fund the key inbound and send nothing out of it before the broadcast.** Keep
+the list — step 5 checks the console output against it.
 
 ## 5. Broadcast
 
@@ -203,7 +269,10 @@ re-encodes the constructor arguments and drops a leading zero byte, handing the
 verifier 223 bytes where `cast abi-encode` produces 224. The deployment is
 unaffected. Verify separately in step 7.
 
-Record all five addresses from the console output.
+Record all five addresses from the console output, and check them against the
+addresses you computed in step 4. A mismatch means the nonce was not what you
+expected when the script ran — something else sent from that key first — and
+the deployment is at addresses nobody pre-verified.
 
 ## 6. Verify the wiring before telling anyone
 
@@ -245,9 +314,12 @@ collateral.
 
 The window exists to be used, not waited out.
 
-1. Exercise every borrower path with the deployer's own money, on the live
-   deployment, before inviting anyone: deposit, mint, repay, withdraw, close.
-2. Exercise the Stability Pool: deposit, accrue, claim, withdraw.
+1. Exercise every borrower path with your own money, on the live deployment,
+   before inviting anyone: deposit, mint, repay, withdraw, close. **From the
+   test wallet, not the deploying key** — every one of these is permissionless,
+   so using the deployer proves less than using an ordinary address, and risks
+   reading a result as working when it only worked for you.
+2. Exercise the Stability Pool: deposit, accrue, claim, withdraw. Same wallet.
 3. Poke the oracle across several step periods and watch the staircase move.
 4. Only then publish the addresses.
 
