@@ -195,27 +195,50 @@ contract ForkPulseChainTest is Test {
         assertEq(oracle.lastPrice(), expected, "the oracle must agree with an honest read");
     }
 
-    /// @dev And it must now DISAGREE with the contract it was ported from,
-    ///      because that contract is the one that is wrong.
+    /// @dev The reference oracle this one was ported from, reported on rather
+    ///      than asserted against.
     ///
-    ///      Keep this. Without it, someone comparing the two and finding an
-    ///      18% gap has every reason to "fix" Thaler back to the live value.
-    function test_WeDeliberatelyDisagreeWithTheQuantisedReferenceOracle() public view onlyFork {
+    ///      An earlier version of this test REQUIRED the two to differ, guarded
+    ///      by `if (ours % 1e12 != 0)`. That guard was circular: a regression
+    ///      that re-quantised Thaler's output would make `ours % 1e12 == 0` and
+    ///      SKIP the very assertion meant to catch it. It was also wrong on its
+    ///      own terms — a shift in pool weights can make the weighted median
+    ///      select an 18-decimal pool, at which point the reference agrees
+    ///      legitimately and a required disagreement fails for no reason.
+    ///
+    ///      What actually protects against reconciling Thaler back to the live
+    ///      value is the test above, which computes the median independently
+    ///      and demands equality. That one is not circular, because the
+    ///      expected value does not come from the implementation under test.
+    ///      So this test asserts only facts about the REFERENCE, and otherwise
+    ///      reports, which is all a comparison against a known-wrong oracle can
+    ///      honestly do.
+    function test_ReportDivergenceFromTheQuantisedReferenceOracle() public view onlyFork {
         uint256 ours = oracle.lastPrice();
         uint256 theirs = ILiveReferenceOracle(REFERENCE_ORACLE).getSpotPrice();
+
+        assertGt(ours, 0, "we derived no price at all from the real pools");
+        assertGt(theirs, 0, "the reference returned nothing to compare against");
+
+        // A fact about the reference, independent of anything Thaler does: its
+        // 6-decimal pools can only ever contribute whole multiples of 1e-6 USD,
+        // so a median drawn from them lands on one.
+        assertEq(theirs % 1e12, 0, "the reference reports whole multiples of 1e-6 USD");
 
         console.log("thaler            :", ours);
         console.log("reference (ported):", theirs);
 
-        assertGt(ours, 0, "we derived no price at all from the real pools");
-        assertEq(theirs % 1e12, 0, "the reference reports whole multiples of 1e-6 USD");
-
-        // While PLS sits off a 1e-6 boundary the two must differ, and ours must
-        // be the one carrying the remainder. If PLS ever lands exactly on a
-        // boundary they agree legitimately, so only assert when it does not.
-        if (ours % 1e12 != 0) {
-            assertTrue(ours != theirs, "matching a quantised oracle would mean we quantise too");
-            console.log("divergence (bps)  :", ((ours - theirs) * 10_000) / theirs);
+        // Both directions, because they have DIFFERENT DENOMINATORS and quoting
+        // one as the other overstates or understates the gap.
+        if (ours > theirs) {
+            console.log("reference is low by (bps of thaler)  :", ((ours - theirs) * 10_000) / ours);
+            console.log(
+                "thaler is high by   (bps of reference):", ((ours - theirs) * 10_000) / theirs
+            );
+        } else if (theirs > ours) {
+            console.log("reference is high by (bps of thaler) :", ((theirs - ours) * 10_000) / ours);
+        } else {
+            console.log("equal - PLS is sitting on a 1e-6 boundary, which is legitimate");
         }
     }
 

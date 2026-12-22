@@ -102,11 +102,16 @@ destroyed for the 6-decimal pools: at PLS prices around `1e-6` USD that quotient
 is a single digit, so the pool can only report whole multiples of `$0.000001`.
 
 That was this oracle's behaviour until it was found during deploy preparation.
-The live median read **$0.000004000** against a true **$0.000004899** — 18% low,
-rising past 23% as PLS moved further from the boundary — because the two
-quantised pools that qualified on depth carried a majority of the weight. A
-price that is 18% low understates every collateral ratio by 18%: a vault at a
-genuine 134.7% reads as 110% and is liquidatable.
+The live median read **$0.000004000** against a true **$0.000004899**, because
+the two quantised pools that qualified on depth carried a majority of the
+weight. The gap has two correct statements and they are not the same number:
+the reported price was **18.3% below** the true one, and the true one was
+**22.5% above** what was reported. Both widen as PLS moves away from a
+`$0.000001` boundary and reset when it crosses one.
+
+Taking the first of those: a price 18.3% below the truth understates every
+collateral ratio by 18.3%, so a vault at a genuine **134.7% reads as 110%** and
+is liquidatable.
 
 Both price paths now carry the decimal scale **into the numerator, before the
 division** — `_spotMedian` reuses the depth figure it already computed, and

@@ -128,10 +128,14 @@ forge test --match-contract ForkPulseChain \
 
 `test_BootstrapPriceMatchesAnIndependentReadOfTheSameReserves` must pass and
 its two logged numbers must be identical.
-`test_WeDeliberatelyDisagreeWithTheQuantisedReferenceOracle` must **also** pass
-— Thaler is expected to disagree with the live oracle it was ported from,
-because that one truncates 6-decimal pools to whole multiples of `$0.000001`
-and currently reads ~23% low. Agreement there would mean the defect is back.
+`test_ReportDivergenceFromTheQuantisedReferenceOracle` prints the gap against
+the live oracle this one was ported from, which truncates 6-decimal pools to
+whole multiples of `$0.000001`. Expect a gap of roughly 19% of Thaler's price
+(equivalently ~24% of the reference's) while PLS sits off a `$0.000001`
+boundary, and expect it to vanish legitimately when PLS lands on one. The
+figure is diagnostic — the check that matters is the equality assertion in the
+test above, which compares against a median computed from the reserves rather
+than against another implementation.
 
 Then confirm the spot median is not diverging from the TWAP, and that enough
 pools qualify:
