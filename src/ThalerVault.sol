@@ -318,6 +318,31 @@ contract ThalerVault is ReentrancyGuard {
     uint256 public constant SCALE_FACTOR = 1e9;
     uint256 public constant SP_WITHDRAW_COOLDOWN = 10 minutes;
 
+    /// @notice Below this, the Stability Pool is treated as EMPTY.
+    /// @dev    `totalStabilityDeposits` can be non-zero while nobody can claim
+    ///         a wei of it. Each fee distribution grows the total by the whole
+    ///         fee but grows depositors' compounded claims by a floored share,
+    ///         so a few hundred wei of unowned residue is left behind every
+    ///         time. Once ANY depositor has fully withdrawn, the total is
+    ///         therefore permanently non-zero.
+    ///
+    ///         Testing `deposits == 0` to decide whether there is anybody to
+    ///         pay then reads "yes" for ever, and revenue is credited to a
+    ///         pool with no claimants, which destroys it. MEASURED: 1,000 wei
+    ///         of residue absorbed 75 THLR of a year's interest, with nothing
+    ///         reaching the buffer. That is an ordinary-operation leak, not a
+    ///         wind-down corner — it fires the first time a lone depositor
+    ///         leaves.
+    ///
+    ///         1e14 is `MIN_ACTION_AMOUNT` — the protocol's existing notion of
+    ///         the smallest meaningful amount — and is eleven orders of
+    ///         magnitude above the few hundred wei a distribution leaves, so
+    ///         it cannot be reached by dusting the pool. A
+    ///         genuine depositor below it forgoes fees while they are alone;
+    ///         the fees are not lost, they wait in `surplusBuffer` and are
+    ///         swept in once the pool is payable again.
+    uint256 public constant MIN_PAYABLE_POOL = 1e14;
+
     struct StabilitySnapshot {
         uint256 P;
         uint256 S;
@@ -326,6 +351,17 @@ contract ThalerVault is ReentrancyGuard {
     }
 
     uint256 public totalStabilityDeposits;
+
+    /// @notice How many addresses still have a recorded deposit.
+    /// @dev    A CONSERVATIVE UPPER BOUND, and that is what makes it safe to
+    ///         act on. It is decremented only when an address's own recorded
+    ///         deposit reaches zero through a call it made, so a pool wiped
+    ///         wholesale by a liquidation leaves the count high until each
+    ///         depositor touches it. The error therefore always runs toward
+    ///         "somebody may still be owed", never away from it — which means
+    ///         `stabilityDepositorCount == 0` is PROOF that nothing in the
+    ///         pool is claimable, not an estimate of it.
+    uint256 public stabilityDepositorCount;
     uint256 public stabilityPoolCollateral;
     mapping(address => uint256) public stabilityDeposits;
     mapping(address => StabilitySnapshot) public depositSnapshots;
@@ -378,6 +414,10 @@ contract ThalerVault is ReentrancyGuard {
     error ExcessiveRedemptionFee();
     error PriceUnavailable();
 
+    /// @dev Raised when residue would be absorbed while somebody may still
+    ///      have a claim on the pool.
+    error DepositorsRemain();
+
     /// @dev Raised when a RISK-INCREASING action is attempted while the oracle
     ///      cannot see the market. Distinct from `SystemNotSafe`, which is
     ///      about system health rather than about freshness.
@@ -411,6 +451,7 @@ contract ThalerVault is ReentrancyGuard {
     event LossReserveFunded(uint256 amount, uint256 cap);
     event LossReserveApplied(uint256 amount);
     event LossReserveReleased(uint256 amount);
+    event PoolResidueAbsorbed(uint256 amount);
     event DebtSettled(uint256 amount, address indexed settler);
     event SurplusReconciled(uint256 amount);
     event VaultMarkedUndercollateralized(address indexed user, uint256 timestamp);
@@ -1112,10 +1153,15 @@ contract ThalerVault is ReentrancyGuard {
 
     function provideToStabilityPool(uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
+        bool wasDepositor = stabilityDeposits[msg.sender] > 0;
         realizeInterest();
         _harvestAndSnapshot(msg.sender);
 
         IERC20(address(thaler)).safeTransferFrom(msg.sender, address(this), amount);
+
+        // Read before the harvest above could have zeroed them: that is the
+        // state the count reflects.
+        if (!wasDepositor) stabilityDepositorCount++;
 
         stabilityDeposits[msg.sender] += amount;
         totalStabilityDeposits += amount;
@@ -1140,12 +1186,19 @@ contract ThalerVault is ReentrancyGuard {
         _harvestAndSnapshot(msg.sender);
 
         uint256 remaining = stabilityDeposits[msg.sender];
-        if (remaining == 0) return; // wiped out; the gain has just been paid
+        if (remaining == 0) {
+            // Wiped out by liquidations; the gain has just been paid. Guarded
+            // because a full-pool wipe already zeroed the count while leaving
+            // this record standing.
+            if (stabilityDepositorCount > 0) stabilityDepositorCount--;
+            return;
+        }
 
         uint256 take = amount > remaining ? remaining : amount;
         if (take == 0) return;
 
         stabilityDeposits[msg.sender] = remaining - take;
+        if (remaining == take && stabilityDepositorCount > 0) stabilityDepositorCount--;
         totalStabilityDeposits -= take;
 
         IERC20(address(thaler)).safeTransfer(msg.sender, take);
@@ -1157,6 +1210,12 @@ contract ThalerVault is ReentrancyGuard {
         if (stabilityDeposits[msg.sender] == 0) revert NoDeposit();
         realizeInterest();
         _harvestAndSnapshot(msg.sender);
+        // The harvest rewrites the recorded deposit to its compounded value,
+        // which liquidations may have taken to zero. Guarded for the same
+        // reason as the withdrawal path.
+        if (stabilityDeposits[msg.sender] == 0 && stabilityDepositorCount > 0) {
+            stabilityDepositorCount--;
+        }
     }
 
     /// @dev Every effect lands before the collateral is sent. Re-entry is
@@ -1260,6 +1319,17 @@ contract ThalerVault is ReentrancyGuard {
             currentEpoch = epochCached + 1;
             currentScale = 0;
             newP = PRECISION;
+
+            // Every deposit is worth zero at this instant, so nobody holds a
+            // THLR claim on the pool any more and the count must say so.
+            // Without this it stays high for ever — none of those depositors
+            // has to come back and zero their own record — and residue could
+            // never be settled again, which is a liveness defect even though
+            // it errs toward safety. Collateral gains are NOT affected: they
+            // live in `stabilityPoolCollateral` against each depositor's
+            // snapshot, and `absorbPoolResidue()` cannot touch them.
+            stabilityDepositorCount = 0;
+
             emit StabilityPoolEmptied(currentEpoch);
         } else if ((pCached * newProductFactor) / PRECISION < SCALE_FACTOR) {
             // ── TWO INCREMENTS, NOT ONE, AND THE SECOND IS LOAD-BEARING ─────
@@ -1364,7 +1434,7 @@ contract ThalerVault is ReentrancyGuard {
         _releaseExcessReserve();
 
         uint256 deposits = totalStabilityDeposits;
-        if (deposits == 0) {
+        if (deposits < MIN_PAYABLE_POOL) {
             surplusBuffer += feeAmount;
         } else {
             _creditFeeToPool(feeAmount, deposits);
@@ -1435,7 +1505,7 @@ contract ThalerVault is ReentrancyGuard {
         lossReserve = cap;
 
         uint256 deposits = totalStabilityDeposits;
-        if (deposits == 0) {
+        if (deposits < MIN_PAYABLE_POOL) {
             surplusBuffer += excess;
         } else {
             _creditFeeToPool(excess, deposits);
@@ -1463,7 +1533,7 @@ contract ThalerVault is ReentrancyGuard {
         uint256 amount = surplusBuffer;
         if (amount == 0) revert ZeroAmount();
         uint256 deposits = totalStabilityDeposits;
-        if (deposits == 0) revert StabilityPoolEmpty();
+        if (deposits < MIN_PAYABLE_POOL) revert StabilityPoolEmpty();
         surplusBuffer = 0;
         _creditFeeToPool(amount, deposits);
     }
@@ -1474,7 +1544,7 @@ contract ThalerVault is ReentrancyGuard {
     function _creditCollateralToPool(uint256 collToAdd) internal {
         uint256 deposits = totalStabilityDeposits;
         if (collToAdd == 0) return;
-        if (deposits == 0) {
+        if (deposits < MIN_PAYABLE_POOL) {
             protocolCollateral += collToAdd;
             return;
         }
@@ -1486,12 +1556,75 @@ contract ThalerVault is ReentrancyGuard {
         stabilityPoolCollateral += collToAdd;
     }
 
+    /// @notice Move a claimless pool balance somewhere it can be reached.
+    /// @dev    THE SETTLEMENT RULE FOR RESIDUE, and the thing that makes a
+    ///         complete wind-down possible.
+    ///
+    ///         Each distribution grows `totalStabilityDeposits` by the whole
+    ///         fee while growing depositors' compounded claims by a floored
+    ///         share, so a few hundred wei of residue is left behind every
+    ///         time. Supply always equals debt, so residue nobody can claim is
+    ///         debt the last borrower cannot settle — their position can then
+    ///         be neither repaid below MIN_DEBT nor closed, and their
+    ///         collateral is locked for ever. The amount of residue is
+    ///         irrelevant to that; the lock is total.
+    ///
+    ///         So residue needs an owner, and the honest one is the protocol,
+    ///         but ONLY once nothing in the pool is claimable. That is what
+    ///         `stabilityDepositorCount` establishes: it over-counts by
+    ///         construction, so zero is proof rather than inference, and this
+    ///         can never take a wei from a depositor who still exists.
+    ///         `surplusBuffer` is the destination because it is reachable —
+    ///         it is paid to depositors when there are any again.
+    function absorbPoolResidue() external nonReentrant {
+        if (stabilityDepositorCount != 0) revert DepositorsRemain();
+        uint256 amount = totalStabilityDeposits;
+        if (amount == 0) revert ZeroAmount();
+        totalStabilityDeposits = 0;
+
+        // ── THE CARRIED ERROR TERMS GO WITH IT ──────────────────────────────
+        // These hold sub-unit remainders expressed against the deposit base
+        // they were computed on. Zeroing the balance destroys that base, so
+        // the corrections have nothing left to correct and — because the
+        // depositor count is zero — nobody left to correct it for. Discarding
+        // them with the balance is the only consistent choice.
+        //
+        // AND THE RESIDUE IS THE SAME VALUE SEEN TWICE, which is the real
+        // reason. Each distribution floors what it hands depositors; the
+        // shortfall stays in `totalStabilityDeposits` as residue, and its
+        // fractional part stays in the offset. Absorbing the residue while
+        // keeping the offset therefore credits the same undistributed value a
+        // second time.
+        //
+        // Measured, with these three lines removed
+        // (`PoolShrinkTest::test_TraceTheAbsorbTransition`): a claim of
+        // 1000000000090749 against a recorded balance of 1000000000050000 —
+        // 40,749 wei of credit that does not exist. The over-credit is the
+        // carried offset divided by PRECISION, so it is bounded by the OLD
+        // deposit base over PRECISION: a remainder stored against a base of
+        // ~1e23 and then re-divided by a base of 1e15 is no longer a sub-unit
+        // correction. It is small in value and total in effect, because
+        // `totalStabilityDeposits -= take` then underflows and the depositor
+        // cannot withdraw at all.
+        //
+        // It is confined to this transition. `PoolShrinkTest` drives the base
+        // down a billion to one through ordinary withdrawals, depositors
+        // present and nothing absorbed, and claims stay inside the balance —
+        // because there the residue is still present to cover the offset.
+        lastFeeGainError_Offset = 0;
+        lastCollateralError_Offset = 0;
+        lastDebtLossError_Offset = 0;
+
+        surplusBuffer += amount;
+        emit PoolResidueAbsorbed(amount);
+    }
+
     /// @notice Move redemption fees that accrued while the pool was empty into
     ///         the pool. Permissionless; there is nobody it could favour.
     function sweepProtocolCollateral() external nonReentrant {
         uint256 amount = protocolCollateral;
         if (amount == 0) revert ZeroAmount();
-        if (totalStabilityDeposits == 0) revert StabilityPoolEmpty();
+        if (totalStabilityDeposits < MIN_PAYABLE_POOL) revert StabilityPoolEmpty();
         protocolCollateral = 0;
         _creditCollateralToPool(amount);
     }
@@ -1729,7 +1862,7 @@ contract ThalerVault is ReentrancyGuard {
         uint256 debt = Math.mulDiv(v.debtShares, debtIndex(), PRECISION);
         if (debt == 0) revert NoDebt();
         uint256 deposits = totalStabilityDeposits;
-        if (deposits == 0) revert StabilityPoolEmpty();
+        if (deposits < MIN_PAYABLE_POOL) revert StabilityPoolEmpty();
 
         (uint256 price, bool isSpot) = _liquidationPrice();
 

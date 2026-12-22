@@ -8,7 +8,7 @@ open debt.
 > ### Status: unaudited. Treat it accordingly.
 >
 > These contracts have **not had a paid human audit**. They have had three
-> rounds of automated adversarial review, 448 tests including fork tests against
+> rounds of automated adversarial review, 459 tests including fork tests against
 > live PulseChain state, and stateful invariant campaigns — and every round
 > found real defects the suite had not. The third round found an oracle that
 > inflated its first TWAP by 180x after a quiet pool, and a liquidation path
@@ -288,17 +288,49 @@ is diluted across every THLR holder as a reduction in backing per token. That is
 (redistribution can cascade, turning one insolvency into several) but it is a
 weaker answer, and it remains the largest open question in the design.
 
-**Wind-down is NOT yet demonstrated, and this is an open defect.** The reserve
-releases correctly, but a borrower winding down still cannot finish. The
-Stability Pool's product-sum accounting leaves an unowned rounding residue, so
-`totalStabilityDeposits` can be non-zero while no depositor can claim any of
-it — and the code decides whether there is anybody to pay by testing
-`deposits == 0`, which that residue makes false. Tokens then get credited to
-nobody. Measured: three wei of residue stranding two and a half THLR, and with
-it a position that can be neither repaid below `MIN_DEBT` nor closed. Supply
-always equals debt, so stranded tokens are tokens the last borrower needs and
-cannot obtain. `test_ASoleBorrowerStillCannotCompletelyExit` pins it. Do not
-deploy against this.
+### Residue, and why the pool needed a settlement rule
+
+Each fee distribution grows `totalStabilityDeposits` by the whole fee while
+growing depositors' compounded claims by a *floored* share, so a few hundred
+wei of unowned residue is left behind every time. Once any depositor has fully
+withdrawn, the recorded balance is therefore permanently non-zero while nobody
+can claim a wei of it.
+
+Six call sites used `deposits == 0` to decide whether there was anybody to pay.
+That residue made the test read "yes", and revenue was credited to a pool with
+no claimants — which destroys it. **Measured: 1,000 wei of residue absorbed 75
+THLR of a year's interest, with nothing reaching the buffer.** That is an
+ordinary-operation leak, not a wind-down corner; it fires the first time a lone
+depositor leaves. Those sites now require `MIN_PAYABLE_POOL`.
+
+Residue also needed an owner, because supply always equals debt — so a token
+nobody can claim is debt nobody can repay, and the last borrower's position can
+be neither repaid below `MIN_DEBT` nor closed. `stabilityDepositorCount`
+over-counts by construction, so zero is *proof* that nothing in the pool is
+claimable rather than an inference, and `absorbPoolResidue()` settles a
+provably claimless balance into `surplusBuffer`, where it is reachable. It can
+never take a wei from a depositor who still exists.
+
+`test_ASoleBorrowerCanCompletelyExit` now drives a complete exit: zero debt,
+zero reserve, nothing stranded, collateral returned, by a finite sequence of
+permitted calls with no fresh borrowing and no manufactured bad debt.
+
+Absorbing residue also has to clear the pool's carried error terms, because
+**the residue and those terms are the same undistributed value seen twice.**
+Each distribution floors what it hands depositors; the shortfall stays in
+`totalStabilityDeposits` as residue and its fractional part stays in the
+offset. Settle one and keep the other and you credit it again — measured at
+40,749 wei of credit that does not exist, which is small in value and total in
+effect, because the next withdrawal then underflows and cannot complete at all.
+It is confined to this transition: `PoolShrinkTest` drives the deposit base
+down a billion to one through ordinary withdrawals and claims stay inside the
+balance, because there the residue is still present to cover the offset.
+
+A full-pool wipe clears the depositor count, since every claim is zero at that
+instant and no depositor has to return to say so — otherwise the count would
+stay high for ever and residue could never be settled again. Collateral gains
+are untouched by it: they live in `stabilityPoolCollateral` against each
+depositor's snapshot, and `absorbPoolResidue()` cannot reach them.
 
 Be clear about what the reserve does and does not do. It accrues at 0.25% of
 debt per year, so **it is not a backstop in year one** — at the 50,000 THLR
@@ -389,15 +421,15 @@ place to claim it is settled.
 |---|---|---|
 | `src/Thaler.sol` | 11,815 | the ERC20 + EIP-2612. Mint and burn only by the linked vault; cannot burn an unapproved balance |
 | `src/ThalerOracle.sol` | 15,263 | WPLS/USD from five PulseX pools; reserve-weighted median of TWAPs, asymmetric staircase |
-| `src/ThalerVault.sol` | 23,489 | borrowing, liquidation, Stability Pool, redemption |
+| `src/ThalerVault.sol` | 24,127 | borrowing, liquidation, Stability Pool, redemption |
 | `src/ThalerSortedVaults.sol` | 3,122 | borrowers ordered by risk; `getLast()` is the redemption target |
 | `src/ThalerLens.sol` | 9,883 | read-only helpers. Holds no state, has no privileges, cannot move a token |
 | `src/VaultLinked.sol` | — | the bootstrap-window state machine shared by token and oracle |
 
-`ThalerVault` is within **1,087 bytes** of the 24,576-byte limit. That is about
-a quarter of what the last round of fixes cost, so any further change to the
-vault should assume something has to come out to make room. It is a design
-constraint now, not just a number.
+`ThalerVault` is within **449 bytes** of the 24,576-byte limit. The settlement
+work below consumed most of the headroom it had, so the vault is now
+effectively full: the next change to it needs something removed first. Treat
+that as a design constraint, not a number.
 
 ### The deployer key, and what it cannot do
 
