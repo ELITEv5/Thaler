@@ -8,7 +8,7 @@ open debt.
 > ### Status: unaudited. Treat it accordingly.
 >
 > These contracts have **not had a paid human audit**. They have had three
-> rounds of automated adversarial review, 437 tests including fork tests against
+> rounds of automated adversarial review, 441 tests including fork tests against
 > live PulseChain state, and stateful invariant campaigns — and every round
 > found real defects the suite had not. The third round found an oracle that
 > inflated its first TWAP by 180x after a quiet pool, and a liquidation path
@@ -83,38 +83,47 @@ quoted against a **bridged** stablecoin, so they share bridge and peg risk. Five
 pools protect against one pool being manipulated. They do not protect against
 the dollar references moving together.
 
-### Measured: the oracle can only update about half the time
+### The freshness cutoff is 15 minutes, and that number was measured
 
 A pool counts toward the median only if it holds at least $10,000 of
-stable-side depth **and** traded within the last 5 minutes, and at least three
-must qualify. Measured against live PulseChain over two independent 20-minute
-windows:
+stable-side depth **and** traded within `MAX_TWAP_PAIR_AGE`. At least three
+must qualify. That cutoff was originally 5 minutes, which measurement showed
+was inside the pools' normal quiet band:
 
-| Pool | Passes depth | Passes freshness | Both |
-|---|---:|---:|---:|
-| DAI v1 | 100% | 37% | 37% |
-| DAI v2 | 100% | 55% | 55% |
-| USDC v1 | 100% | 92% | 92% |
-| USDC v2 | **0%** | 40% | **0%** |
-| USDT v1 | 100% | 10% | 10% |
+| Cutoff | Blocks with a usable quorum | Longest gap |
+|---|---:|---:|
+| 5 min (original) | 42–52% | 7–10 min |
+| **10 min** | **100%** | — |
+| 15 min (chosen) | 100% | — |
+| 30 min | 100% | — |
 
-**Fresh quorum held in ~50% of blocks** (51.7% and 50.0% across the two
-windows), with the longest gap 7–10 minutes. Those gaps are well under the
-1-hour staleness limit, so this does not block borrowing in normal conditions.
-But USDC v2 sits at roughly $9,700 against the $10,000 floor and is already
-permanently excluded, and USDT v1 is fresh only a tenth of the time — so the
-oracle effectively depends on DAI v1, DAI v2 and USDC v1 all trading inside the
-same five-minute window.
+At 5 minutes the oracle could only update about half the time. 10 minutes is
+the smallest cutoff that reaches full availability on the three deep pools
+alone; **15 minutes is that with margin** for quieter periods than the ones
+sampled, and still well inside the 1-hour median-staleness limit.
 
-This is not fixable by choosing different pools. Both PulseX factories were
-checked for every WPLS/stablecoin pair; these five are the only ones with any
-depth, the sixth holding $1,164. Two consequences worth knowing:
+The reason a loose cutoff is safe is worth stating, because it is
+counter-intuitive: **this parameter cannot deter a manipulator.** Manipulating
+a pool means trading it, and trading it resets the pool's clock to zero — an
+attacker's pool is always maximally fresh. The cutoff only ever excludes pools
+nobody is attacking. Manipulation resistance comes from the depth floor, the
+reserve-weighted median, the staircase, the drift check and the conservative
+borrow price; none of them involve this number. What it really bounds is how
+*old* a quiet pool's last executed price may be, which is a lag bound — and the
+failure it was causing was worse than the lag it prevented, because with no
+quorum the staircase does not step at all.
 
-- When no quorum exists the staircase does not step at all, because the update
-  path returns early without a median.
+Two structural facts remain regardless of the cutoff:
+
+- USDC v2 holds roughly $9,700 against the $10,000 depth floor, so it is
+  already permanently excluded. Four pools, not five.
+- This is not fixable by choosing different pools. Both PulseX factories were
+  checked for every WPLS/stablecoin pair; these five are the only ones with any
+  depth, the sixth holding $1,164.
 - In a PLS crash the stable-side reserve *falls*, because selling PLS into a
   pool removes stablecoins from it — so marginal pools drop under the depth
-  floor exactly when the oracle most needs to move.
+  floor exactly when the oracle most needs to move. That adverse correlation is
+  the one to think hardest about.
 
 ### There is no keeper, and that is deliberate
 

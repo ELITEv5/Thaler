@@ -66,7 +66,7 @@ contract OracleInitBiasTest is Test {
 
         // Two minutes after deployment, the pools trade again at the very same
         // price. That trade flushes six hours of accumulation into the pair,
-        // and brings each pool inside MAX_PRICE_AGE so it counts.
+        // and brings each pool inside MAX_TWAP_PAIR_AGE so it counts.
         vm.warp(block.timestamp + 120);
         for (uint256 i; i < 5; i++) {
             pairs[i].sync();

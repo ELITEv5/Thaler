@@ -104,17 +104,49 @@ interface IUniswapV2Pair {
  *     denominating in dollars on PulseChain, and the vault should size its
  *     collateral ratios knowing it.
  *
- * MAX_PRICE_AGE = 300s is the one parameter this measurement questions. Over 43
- * block samples the three v1 pools peaked at 240s, 150s and 270s between
- * trades, and v2 WPLS/DAI exceeded 300s in 7 of 43 samples (peak 520s). The
- * cutoff therefore sits inside the pools' normal quiet band, and it is what
- * drops the valid count from 4 to the bare minimum of 3. Raising it buys
- * margin, but `cumulative += spot * delta` extrapolates the untraded tail at
- * the current spot, so MAX_PRICE_AGE is also the share of a poke interval that
- * is instantaneous rather than time-weighted: 300s of 1800s is one sixth, 900s
- * would be one half. Left at 300s deliberately — the catch-up change above
- * already recovers the periods a failed read costs, so liveness is the cheaper
- * side of this trade and manipulation resistance is the dearer one.
+ * MAX_TWAP_PAIR_AGE = 900s, raised from 300s after measuring what 300s cost.
+ *
+ * An earlier revision left it at 300s on this reasoning: `cumulative += spot *
+ * delta` extrapolates the untraded tail at the current spot, so the cutoff is
+ * "the share of a poke interval that is instantaneous rather than
+ * time-weighted — 300s of 1800s is one sixth, 900s would be one half".
+ *
+ * BOTH HALVES OF THAT ARE WRONG, and the second is the important one.
+ *
+ *   - The denominator is not the poke interval. The TWAP window is
+ *     `now - oracleTimestampLast`: the time since THIS ORACLE last read THIS
+ *     pair, which bottoms out at MIN_TWAP_INTERVAL = 60s. A pool that has not
+ *     traded inside the window contributes pure extrapolated spot no matter
+ *     what the cutoff is, because the whole window is tail. The fraction never
+ *     behaves the way that sentence assumes.
+ *
+ *   - It cannot deter a manipulator, because manipulating a pool means TRADING
+ *     it, and trading it sets `blockTimestampLast` to now. An attacker's pool
+ *     is always maximally fresh. This cutoff excludes only the pools nobody is
+ *     attacking. What actually resists manipulation is MIN_RESERVE_USD, the
+ *     reserve-weighted median over MIN_VALID_POOLS, the staircase, the
+ *     cumulative-drift check, and `_conservativePrice`'s minimum — none of
+ *     which this parameter touches.
+ *
+ * What the cutoff really bounds is the AGE of the last executed price a quiet
+ * pool contributes. That is a lag bound, and the failure it was causing was
+ * worse than the lag it prevents: with no quorum `_updateIfValid` returns
+ * early, so the staircase does not step AT ALL and the committed price lags
+ * without bound until quorum returns.
+ *
+ * Measured on live PulseChain, 60-block windows, >=3 pools passing depth AND
+ * freshness:
+ *
+ *      300s   42-52%   quorum, gaps of 7-10 minutes
+ *      600s   100%     (the three deep pools are all 100% here)
+ *      900s   100%     (adds USDT v1 at ~18%)
+ *     1800s   100%
+ *
+ * 600s is the smallest value that reaches full availability on the three deep
+ * pools alone. 900s is that with 50% margin for quieter periods than the ones
+ * sampled, while keeping the admitted staleness well inside MAX_MEDIAN_AGE.
+ * The layering is deliberate: pair freshness 15 min < median freshness 1 h <
+ * oracle dead 7 days.
  *
  * ── WHO CALLS `poke()` ─────────────────────────────────────────
  *
@@ -277,6 +309,14 @@ contract ThalerOracle is VaultLinked {
     // ── Constants ────────────────────────────────────────────────────────────
     uint256 public constant PRECISION = 1e18;
     uint256 public constant MIN_RESERVE_USD = 10_000 * 1e18;
+    /// @notice How stale a PAIR's last trade may be and still count toward the
+    ///         TWAP median. See the header for why this is 900 and not 300.
+    uint256 public constant MAX_TWAP_PAIR_AGE = 15 minutes;
+
+    /// @dev Retained at 300s because it governs `isHealthy()` only — a view on
+    ///      how recently THIS ORACLE committed a price, which is a different
+    ///      quantity from how recently a pair traded. Not used to gate TWAP
+    ///      inclusion any more; `MAX_TWAP_PAIR_AGE` does that.
     uint256 public constant MAX_PRICE_AGE = 300;
     uint256 public constant MIN_TWAP_INTERVAL = 60;
     uint256 public constant CONFIRM_TIME_DOWN = 4 hours;
@@ -420,10 +460,10 @@ contract ThalerOracle is VaultLinked {
         // deployment, and inflated UPWARD, which is the direction that
         // overstates collateral.
         //
-        // MAX_PRICE_AGE does not save it. Excluding pools whose last trade is
-        // over five minutes old only means the pool must have traded recently
-        // to count — which is exactly the trade that flushes the whole stale
-        // interval into a short measuring window.
+        // MAX_TWAP_PAIR_AGE does not save it. Excluding pools whose last trade
+        // is older than the cutoff only means the pool must have traded
+        // recently to count — which is exactly the trade that flushes the
+        // whole stale interval into a short measuring window.
         //
         // `_tryTWAP` already carries this counterfactual forward on every
         // read. The constructor has to start from the same place or the very
@@ -1003,13 +1043,13 @@ contract ThalerOracle is VaultLinked {
         // Modular, to match the `delta` arithmetic above: `tsPair` is the
         // pair's truncated uint32 clock, so comparing it against a full-width
         // `block.timestamp` would read every pool as infinitely stale for one
-        // MAX_PRICE_AGE after the 2106 rollover. Not a deployment risk; it is
-        // a correctness one, and costs nothing to get right.
+        // window after the 2106 rollover. Not a deployment risk; it is a
+        // correctness one, and costs nothing to get right.
         uint32 pairAge;
         unchecked {
             pairAge = uint32(block.timestamp) - tsPair;
         }
-        return (avg, pairAge <= MAX_PRICE_AGE, scaledReserve);
+        return (avg, pairAge <= MAX_TWAP_PAIR_AGE, scaledReserve);
     }
 
     function _spotMedian() internal view returns (uint256 price, uint256 ts) {
