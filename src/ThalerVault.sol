@@ -410,6 +410,7 @@ contract ThalerVault is ReentrancyGuard {
     event BadDebtRecorded(address indexed user, uint256 amount);
     event LossReserveFunded(uint256 amount, uint256 cap);
     event LossReserveApplied(uint256 amount);
+    event LossReserveReleased(uint256 amount);
     event DebtSettled(uint256 amount, address indexed settler);
     event SurplusReconciled(uint256 amount);
     event VaultMarkedUndercollateralized(address indexed user, uint256 timestamp);
@@ -1357,6 +1358,11 @@ contract ThalerVault is ReentrancyGuard {
             }
         }
 
+        // Give back anything the cap no longer justifies holding. Called on
+        // the accrual path AND exposed permissionlessly below, because a
+        // shrinking debt shrinks the cap and nothing else would notice.
+        _releaseExcessReserve();
+
         uint256 deposits = totalStabilityDeposits;
         if (deposits == 0) {
             surplusBuffer += feeAmount;
@@ -1376,6 +1382,47 @@ contract ThalerVault is ReentrancyGuard {
     ///         accruing and depositors take the whole fee again.
     function lossReserveCap() public view returns (uint256) {
         return (totalDebt() * RESERVE_CAP_BPS) / 10_000;
+    }
+
+    /// @notice Return reserve above the cap to depositors.
+    /// @dev    THE VALVE THAT MAKES A WIND-DOWN POSSIBLE, and the reason this
+    ///         exists is worth stating because the first version of the
+    ///         reserve did not have it and was broken without it.
+    ///
+    ///         Interest is minted the moment it is owed, so supply always
+    ///         equals debt. Tokens sitting in `lossReserve` are real but
+    ///         unreachable: their only other exit is being burned against bad
+    ///         debt. With no bad debt, the tokens borrowers collectively need
+    ///         in order to repay are short by exactly the reserve, and the
+    ///         last borrowers could never clear their positions at any price —
+    ///         the precise failure `_distributeFee` mints eagerly to avoid.
+    ///
+    ///         A one-way reserve is therefore not a reserve, it is a trap.
+    ///         Releasing the excess closes it: as debt is repaid the cap falls
+    ///         with it, the excess is handed back, and the remaining debt can
+    ///         be settled. Repeated, that converges on zero debt and zero
+    ///         reserve. The PROTECTED portion is untouched — this can only
+    ///         ever pay out what the cap formula no longer justifies, which is
+    ///         why it is safe to leave permissionless.
+    function releaseExcessReserve() external nonReentrant {
+        _releaseExcessReserve();
+    }
+
+    function _releaseExcessReserve() internal {
+        uint256 held = lossReserve;
+        uint256 cap = lossReserveCap();
+        if (held <= cap) return;
+
+        uint256 excess = held - cap;
+        lossReserve = cap;
+
+        uint256 deposits = totalStabilityDeposits;
+        if (deposits == 0) {
+            surplusBuffer += excess;
+        } else {
+            _creditFeeToPool(excess, deposits);
+        }
+        emit LossReserveReleased(excess);
     }
 
     /// @dev Grow every depositor's balance by `feeAmount` proportionally. The

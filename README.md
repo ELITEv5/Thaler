@@ -255,8 +255,18 @@ it in `badDebtAccumulated` and stops pretending the position exists. From there:
   outstanding debt, after which the whole fee goes to depositors again. It is a
   separate balance from `surplusBuffer` for one specific reason:
   `sweepSurplusToPool()` is a permissionless drain, so a reserve kept in the
-  buffer would be handed to depositors by any passer-by. Nothing pays
-  `lossReserve` out. The only way it leaves is being burned against bad debt.
+  buffer would be handed to depositors by any passer-by.
+- **But a one-way reserve would be a trap, so there is a valve.** Interest is
+  minted the moment it is owed, which means supply always equals debt — so any
+  token held somewhere unreachable is a token some borrower needs and cannot
+  get. A reserve whose only exit was burning against bad debt would leave the
+  system permanently short of settling its own performing debt by exactly the
+  reserve, and the last borrowers could never clear their positions at any
+  price. `releaseExcessReserve()` is permissionless and hands back whatever
+  exceeds the cap: as debt is repaid the cap falls with it, the excess is
+  returned, and the remaining debt becomes settleable. Repeated, that
+  converges on zero debt and zero reserve. What it can never touch is the
+  portion the cap still justifies.
 - `surplusBuffer` is applied next. The buffer only fills from interest
   collected while the Stability Pool is **empty**, and is swept to depositors
   once there are any, so it is money in transit rather than a reserve.
@@ -264,9 +274,10 @@ it in `badDebtAccumulated` and stops pretending the position exists. From there:
   Neither is profitable; they are cleanup, not arbitrage.
 
 Liquity's answer is to redistribute the shortfall across remaining borrowers,
-and Liquid Loans does the same on this chain. Thaler does not, so **any loss
-beyond the reserve is not assigned to anyone** — it is diluted across every THLR
-holder as a reduction in backing per token. That is a deliberate choice
+and Liquid Loans does the same on this chain. Thaler assigns *covered* losses
+to depositors, as fees they would otherwise have been paid. What it has no
+answer for is a loss **beyond** the reserve: that one is assigned to nobody and
+is diluted across every THLR holder as a reduction in backing per token. That is a deliberate choice
 (redistribution can cascade, turning one insolvency into several) but it is a
 weaker answer, and it remains the largest open question in the design.
 
@@ -277,14 +288,23 @@ is a mechanism that exists and is accruing before the ceiling is ever raised,
 which is a different and more modest claim. Until it is large, the thing
 actually bounding the loss is the debt ceiling.
 
-There is also a reason to prefer a *larger Stability Pool* over a larger
-reserve, and it is the stronger argument of the two. At a required depositor
-return `y`, the pool settles near `(rate x poolShare) / y` of total debt — so
-the interest rate is really a decision about **how much Stability Pool the
-system can rent**. A deeper pool absorbs losses *before* they become bad debt
-at all, which strictly dominates a reserve that pays for one afterwards. That
-is why the cut is 25% rather than half: it is sized to leave the pool bigger
-than a 0.5% rate paid in full, not merely as big.
+There is also a reason to lean toward a *larger Stability Pool* rather than a
+larger reserve. At a required depositor return `y`, the pool settles near
+`(rate x poolShare) / y` of total debt, so the interest rate is partly a
+decision about **how much Stability Pool the system can rent**. A deeper pool
+absorbs losses *before* they become bad debt at all, which is better than
+paying for one afterwards. That is why the cut is 25% rather than half: it is
+sized to leave the pool bigger than a 0.5% rate paid in full, not merely as
+big.
+
+Two honest limits on that argument, because it is weaker than it first looks.
+It does not *dominate* a reserve: pool deposits can be withdrawn and a reserve
+cannot, and no amount of pool depth removes collateral losses or the oracle's
+delay in recognising them — the pool can only absorb what it is deep enough to
+absorb, at a price the oracle was late in setting. And the formula is an
+interest-only approximation that ignores liquidation outcomes and redemption
+income, so it is a way of thinking about the trade, not a prediction that a
+75/25 split buys any particular pool size.
 
 ## What you are trusting
 

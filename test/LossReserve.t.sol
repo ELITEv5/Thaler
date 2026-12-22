@@ -98,61 +98,163 @@ contract LossReserveTest is ThalerVaultTestBase {
 
     uint256 internal constant RESERVE_CUT_BPS = 2500;
 
-    /// Spent before depositors' money is. The reserve was set aside for this
-    /// loss; reaching past it into the buffer would charge depositors for a
-    /// loss the protocol had already provisioned.
-    function test_TheReserveIsSpentOnBadDebtBeforeTheSurplus() public {
-        _open(bob, 40_000e18, 2000e18);
-        _open(alice, 1500e18, 1000e18);
-
+    /// @dev THE WIND-DOWN PROPERTY, and the defect that made the valve
+    ///      necessary. Interest is minted the moment it is owed, so supply
+    ///      always equals debt — which means any token held somewhere
+    ///      unreachable is a token some borrower needs and cannot obtain.
+    ///      Without `releaseExcessReserve()` the shortfall was permanent and
+    ///      the last borrowers could never clear their positions at any price.
+    ///
+    ///      It cannot be zero while a reserve exists, and should not be: the
+    ///      reserve is doing a job. What matters is that it is BOUNDED by the
+    ///      cap and SHRINKS with the debt, so repayment always makes room for
+    ///      more repayment.
+    function test_TheUnreachableShareIsBoundedByTheCap() public {
+        _open(alice, 20_000e18, 5000e18);
         _warp(365 days);
         vault.realizeInterest();
-        uint256 reserved = vault.lossReserve();
-        uint256 buffered = vault.surplusBuffer();
-        assertGt(reserved, 0);
-        assertGt(buffered, 0);
+        vault.releaseExcessReserve();
+
+        assertEq(vault.badDebtAccumulated(), 0, "precondition: nothing is written off");
+
+        uint256 unreachable = thlr.totalSupply() - vault.lossReserve();
+        assertLt(unreachable, vault.totalDebt(), "a reserve does withhold something");
+        assertLe(vault.lossReserve(), vault.lossReserveCap(), "but never more than the cap");
+    }
+
+    /// And the shrinking half: repay, and the cap falls with the debt, so the
+    /// reserve hands back what it is no longer entitled to hold. Repeated,
+    /// this converges on zero debt and zero reserve — which is what makes a
+    /// full wind-down possible at all.
+    function test_RepayingDebtReleasesReserveToFundMoreRepayment() public {
+        _open(alice, 200_000e18, 50_000e18);
+        // Long enough that the reserve is substantial against the debt.
+        _warp(20 * 365 days);
+        vault.realizeInterest();
+
+        uint256 before = vault.lossReserve();
+        assertGt(before, 0, "precondition: a reserve exists");
+
+        // Alice repays what she borrowed, cutting the debt hard.
+        uint256 held = thlr.balanceOf(alice);
+        vm.prank(alice);
+        vault.repay(held, address(0), address(0));
+
+        uint256 poolBefore = vault.surplusBuffer();
+        vault.releaseExcessReserve();
+
+        assertLt(
+            vault.lossReserve(), before, "the reserve must give back what the cap no longer covers"
+        );
+        assertEq(
+            vault.lossReserve(), vault.lossReserveCap(), "and must land exactly on the new cap"
+        );
+        assertEq(
+            vault.surplusBuffer() - poolBefore,
+            before - vault.lossReserve(),
+            "every released token must arrive somewhere reachable"
+        );
+    }
+
+    /// The protected portion is NOT releasable, which is what keeps this from
+    /// being the `sweepSurplusToPool()` drain all over again.
+    function test_ReleasingCannotTouchTheProtectedPortion() public {
+        _open(alice, 20_000e18, 5000e18);
+        _warp(365 days);
+        vault.realizeInterest();
+
+        uint256 held = vault.lossReserve();
+        assertGt(held, 0);
+        assertLt(held, vault.lossReserveCap(), "precondition: below the cap, so nothing is excess");
+
+        vault.releaseExcessReserve();
+        assertEq(vault.lossReserve(), held, "a reserve under its cap must be untouchable");
+    }
+
+    /// @dev Spent before depositors' money is. Reaching past a provisioned
+    ///      reserve into money depositors are owed would charge them for a
+    ///      loss the protocol had already set aside for.
+    ///
+    ///      THE LOSS MUST BE SMALLER THAN THE RESERVE or this proves nothing:
+    ///      a loss large enough to exhaust the reserve AND bite into the
+    ///      surplus leaves the same final state whichever order they were
+    ///      consumed in. An earlier version of this test made exactly that
+    ///      mistake and passed regardless of the ordering it claimed to pin.
+    function test_TheReserveIsSpentOnBadDebtBeforeTheSurplus() public {
+        (uint256 reserveBefore, uint256 bufferBefore, uint256 bad) =
+            _smallLossAgainstALargeReserve();
+
+        assertLt(bad, reserveBefore, "the loss must be smaller than the reserve to prove an order");
+        assertEq(vault.lossReserve(), reserveBefore - bad, "the reserve pays, exactly");
+        assertEq(vault.surplusBuffer(), bufferBefore, "and depositors' money is not touched at all");
+        assertEq(vault.badDebtAccumulated(), 0, "the loss is fully absorbed");
+    }
+
+    /// @dev Reconciliation BURNS. Netting the two counters and burning nothing
+    ///      would leave the unbacked supply in circulation and the repair
+    ///      purely notional.
+    ///
+    ///      Accounted EXACTLY, separating the two burns. A liquidation burns
+    ///      the THLR the liquidator repaid as well, so a lower bound on the
+    ///      total reduction is satisfied by that burn alone and says nothing
+    ///      about whether reconciliation burned anything — which is what an
+    ///      earlier version of this test actually asserted.
+    function test_ReconcilingBurnsSupplyRatherThanNettingCounters() public {
+        (uint256 reserveBefore,, uint256 bad) = _smallLossAgainstALargeReserve();
+        uint256 reconciled = reserveBefore - vault.lossReserve();
+
+        assertEq(reconciled, bad, "the whole loss came out of the reserve");
+        assertEq(
+            thlr.totalSupply(),
+            supplyBeforeLiquidation - lastRepaid - reconciled,
+            "supply must fall by the repayment AND the reconciliation, separately"
+        );
+    }
+
+    uint256 internal supplyBeforeLiquidation;
+    uint256 internal lastRepaid;
+
+    /// Builds a reserve far larger than the loss it then inflicts, so the
+    /// ordering and the burn are both observable. Returns the reserve and
+    /// buffer as they stood immediately before the liquidation, and the bad
+    /// debt it produced.
+    function _smallLossAgainstALargeReserve()
+        internal
+        returns (uint256 reserveBefore, uint256 bufferBefore, uint256 bad)
+    {
+        // A large, long-lived position: twenty years of interest on 50,000
+        // builds a reserve in the thousands.
+        _open(bob, 200_000e18, 50_000e18);
+        // And a position barely above MIN_DEBT, whose total loss is single
+        // digits — orders of magnitude under the reserve.
+        _open(alice, 12e18, 8e18);
+
+        _warp(20 * 365 days);
+        vault.realizeInterest();
+        vault.releaseExcessReserve();
+
+        reserveBefore = vault.lossReserve();
+        bufferBefore = vault.surplusBuffer();
 
         // Strip Alice's collateral entirely while debt remains: a PARTIAL
         // liquidation at a price that leaves the collateral worth far less
         // than the debt. A full one cancels all the debt by definition.
+        uint256 repayAmount = vault.debtOf(alice) / 5; // the 20% partial floor
+        _fundInterest(bob, repayAmount);
         oracle.setPrice(PLS_PRICE / 100);
-        uint256 debt = vault.debtOf(alice);
-        _fundInterest(bob, debt);
-        vm.prank(bob);
-        vault.liquidate(alice, debt / 2, address(0), address(0));
 
-        // `_applyLiquidation` records the bad debt and reconciles in the same
-        // call, so the reserve has already been spent by the time we look.
-        assertEq(vault.lossReserve(), 0, "the reserve must have been consumed first");
-        assertLt(vault.surplusBuffer(), buffered, "and the buffer only afterwards");
-    }
-
-    /// Reconciliation BURNS. Netting the two counters and burning nothing would
-    /// leave the unbacked supply in circulation and the repair purely notional.
-    function test_ReconcilingBurnsSupplyRatherThanNettingCounters() public {
-        _open(bob, 40_000e18, 2000e18);
-        _open(alice, 1500e18, 1000e18);
-        _warp(365 days);
-        vault.realizeInterest();
-
-        uint256 reserved = vault.lossReserve();
-        uint256 supplyBefore = thlr.totalSupply();
-
-        oracle.setPrice(PLS_PRICE / 100);
-        uint256 debt = vault.debtOf(alice);
-        _fundInterest(bob, debt);
-        uint256 minted = thlr.totalSupply() - supplyBefore; // what _fundInterest added
+        // `_fundInterest` mints from a whale, which realizes interest again
+        // and moves both balances, so everything is re-read immediately
+        // before the liquidation rather than carried across it.
+        reserveBefore = vault.lossReserve();
+        bufferBefore = vault.surplusBuffer();
+        supplyBeforeLiquidation = thlr.totalSupply();
 
         vm.prank(bob);
-        vault.liquidate(alice, debt / 2, address(0), address(0));
+        vault.liquidate(alice, repayAmount, address(0), address(0));
+        lastRepaid = repayAmount;
 
-        // The liquidation burns the repaid THLR as well, so the reserve's
-        // contribution is asserted as a lower bound on the total reduction.
-        assertLe(
-            thlr.totalSupply(),
-            supplyBefore + minted - reserved,
-            "at least the reserve must have left the supply"
-        );
+        bad = reserveBefore - vault.lossReserve();
     }
 
     function test_TheCapTracksOutstandingDebt() public {
