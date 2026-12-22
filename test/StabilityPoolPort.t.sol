@@ -76,7 +76,7 @@ contract StabilityPoolPortTest is ThalerVaultTestBase {
         _openTarget(target, debt);
         oracle.setPrice((PLS_PRICE * 60) / 100);
         vm.prank(makeAddr("keeper"));
-        vault.liquidateFromStabilityPool(target);
+        vault.liquidateFromStabilityPool(target, address(0), address(0));
     }
 
     // ── 1. P below the scale floor ───────────────────────────────────────────
@@ -153,7 +153,7 @@ contract StabilityPoolPortTest is ThalerVaultTestBase {
 
         oracle.setPrice((PLS_PRICE * 60) / 100);
         vm.prank(makeAddr("keeper"));
-        vault.liquidateFromStabilityPool(alice);
+        vault.liquidateFromStabilityPool(alice, address(0), address(0));
 
         assertEq(vault.totalStabilityDeposits(), 0, "precondition: the pool was emptied exactly");
         assertEq(vault.currentEpoch(), 1, "the epoch advances");
@@ -176,7 +176,7 @@ contract StabilityPoolPortTest is ThalerVaultTestBase {
         _openTarget(alice, 2000e18);
         oracle.setPrice((PLS_PRICE * 60) / 100);
         vm.prank(makeAddr("keeper"));
-        vault.liquidateFromStabilityPool(alice);
+        vault.liquidateFromStabilityPool(alice, address(0), address(0));
         assertEq(vault.currentEpoch(), 1, "precondition: the epoch turned over");
 
         oracle.setPrice(PLS_PRICE);
@@ -188,7 +188,7 @@ contract StabilityPoolPortTest is ThalerVaultTestBase {
         _openTarget(bob, 500e18);
         oracle.setPrice((PLS_PRICE * 60) / 100);
         vm.prank(makeAddr("keeper"));
-        vault.liquidateFromStabilityPool(bob);
+        vault.liquidateFromStabilityPool(bob, address(0), address(0));
 
         assertEq(vault.getCompoundedStabilityDeposit(dave), 500e18, "and compounds normally after the reset");
         assertGt(vault.getDepositorCollateralGain(dave), 0, "earning collateral in the new epoch");
@@ -215,7 +215,7 @@ contract StabilityPoolPortTest is ThalerVaultTestBase {
             _openTarget(t, 333_333e18);
             oracle.setPrice((PLS_PRICE * 60) / 100);
             vm.prank(makeAddr("keeper"));
-            vault.liquidateFromStabilityPool(t);
+            vault.liquidateFromStabilityPool(t, address(0), address(0));
         }
 
         uint256 sum;

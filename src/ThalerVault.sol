@@ -339,6 +339,11 @@ contract ThalerVault is ReentrancyGuard {
     error NothingRedeemed();
     error ExcessiveRedemptionFee();
     error PriceUnavailable();
+
+    /// @dev Raised when a RISK-INCREASING action is attempted while the oracle
+    ///      cannot see the market. Distinct from `SystemNotSafe`, which is
+    ///      about system health rather than about freshness.
+    error PriceTooStale();
     error TransferFailed();
 
     // ── Events ───────────────────────────────────────────────────────────────
@@ -976,6 +981,29 @@ contract ThalerVault is ReentrancyGuard {
         uint256 debt = Math.mulDiv(v.debtShares, debtIndex(), PRECISION);
         uint256 price = debt > 0 ? _conservativePrice() : 0;
 
+        // ── FRESHNESS, ON THE SAME TERMS AS MINTING ─────────────────────────
+        //
+        // Taking collateral out from under live debt is risk-increasing in
+        // exactly the way minting against it is, so it has to answer to the
+        // same freshness rule. Minting is gated on `isUXSafe()`; this is NOT,
+        // because `isUXSafe()` also requires MIN_SYSTEM_HEALTH, and refusing a
+        // healthy borrower their own surplus collateral because OTHER vaults
+        // are stressed traps people for no gain to anybody. Freshness only.
+        //
+        // Checked AFTER `_conservativePrice()`, which is deliberate and is
+        // what keeps this invisible in normal operation: that call advances
+        // the oracle, so when the pools are healthy the median it just took is
+        // seconds old and the gate passes without the caller noticing. It
+        // fires only when the oracle genuinely cannot see the market — too few
+        // pools over MIN_RESERVE_USD, or every pool's last trade beyond
+        // MAX_PRICE_AGE — in which case `lastPrice` is a frozen number that
+        // forms no pending target, and `_conservativePrice()` has nothing
+        // conservative left to take the minimum against.
+        //
+        // Repayment and deposits stay open at all times. They reduce risk, and
+        // an outage must never be able to trap a borrower who wants out.
+        if (debt > 0 && oracle.medianAge() > MAX_MEDIAN_AGE) revert PriceTooStale();
+
         v.collateral -= amount;
         totalCollateral -= amount;
 
@@ -1507,7 +1535,35 @@ contract ThalerVault is ReentrancyGuard {
     ///         the only ones whose capacity does not depend on DEX depth. The
     ///         caller takes a flat tip for the gas; the rest of the reward goes
     ///         to depositors, whose capital absorbed the debt.
-    function liquidateFromStabilityPool(address user) external nonReentrant {
+    /// @dev    WHY THIS TAKES HINTS.
+    ///
+    ///         A PARTIAL offset leaves the vault in the list at a new position.
+    ///         Near the liquidation threshold the bonus ratio is below the
+    ///         vault's own ratio, so collateral leaves at a rate that makes the
+    ///         remainder SAFER, and the node ascends. `_syncList` starts that
+    ///         walk from the node's current neighbours rather than the head, so
+    ///         for an ordinary list it is short — but it is still O(distance
+    ///         moved), and `MAX_SEARCH_STEPS` is 256.
+    ///
+    ///         Measured: with 400 vaults packed into a nominal-ratio band
+    ///         narrower than the distance one offset moves the target, the
+    ///         hintless call reverts `HintRequired` and the Stability Pool
+    ///         cannot liquidate that vault at all. `liquidate()` always had
+    ///         hints; this path did not, which left the protocol's primary
+    ///         liquidation route — the one that needs nothing from the caller
+    ///         but gas — as the only one that could be starved by list shape.
+    ///         See test/SortedListLiveness.t.sol.
+    ///
+    ///         Hints stay OPTIONAL in effect: `address(0), address(0)` is a
+    ///         valid call and the neighbour fallback still handles any list
+    ///         that is not adversarially packed. They are positional rather
+    ///         than an overload because every other mutating entry point here
+    ///         takes them, and because the overload cost 631 bytes of a
+    ///         contract with under a kilobyte of headroom.
+    function liquidateFromStabilityPool(address user, address prevHint, address nextHint)
+        external
+        nonReentrant
+    {
         if (user == msg.sender) revert SelfLiquidation();
         realizeInterest();
 
@@ -1543,7 +1599,7 @@ contract ThalerVault is ReentrancyGuard {
         if (tip > totalReward) tip = totalReward;
         uint256 poolReward = totalReward - tip;
 
-        _applyLiquidation(user, offsetShares, totalReward, price, address(0), address(0));
+        _applyLiquidation(user, offsetShares, totalReward, price, prevHint, nextHint);
         _offset(debtToOffset, poolReward);
 
         if (tip > 0) _sendPLS(msg.sender, tip);

@@ -122,14 +122,25 @@ interface IUniswapV2Pair {
  * bot, and this is a decision rather than an omission. Three properties make it
  * hold, and each is load-bearing:
  *
- *   1. SPARSE CALLING COSTS NOTHING. Time-proportional catch-up (change 1
- *      above) means a call that arrives late consumes the periods it missed, up
- *      to MAX_CATCHUP_STEPS — twelve, which is six hours of staircase in one
- *      call. A caller who shows up twice a day produces the same committed
- *      price a caller who showed up every thirty minutes would have. This is
- *      the property a fixed-step staircase lacks, and lacking it is what
- *      stranded a production TWAP 34.7% above market for a hundred days. Sparse calling is now a cost in
- *      latency, not a permanent error.
+ *   1. SPARSE CALLING COSTS NOTHING, UP TO SIX HOURS. Time-proportional
+ *      catch-up (change 1 above) means a call that arrives late consumes the
+ *      periods it missed, up to MAX_CATCHUP_STEPS — twelve, which is SIX HOURS
+ *      of staircase in one call. A caller who shows up at least every six
+ *      hours therefore produces exactly the committed price a caller who
+ *      showed up every thirty minutes would have.
+ *
+ *      Past six hours the catch-up SATURATES and the claim stops holding: the
+ *      unconsumed periods are forfeited and the committed price falls behind
+ *      the market by whatever the staircase could not cover — at most 30.6%
+ *      of a downward move, or 3.14x of an upward one, per call. Twelve hours
+ *      between calls is NOT equivalent to thirty minutes, and an earlier
+ *      version of this comment claimed it was.
+ *
+ *      Six hours is the number to engineer against. Within it, sparse calling
+ *      is a cost in latency; beyond it, it is a lagging price. This is the
+ *      property a fixed-step staircase lacks entirely, and lacking it is what
+ *      stranded a production TWAP 34.7% above market for a hundred days: there
+ *      the error was permanent rather than merely late.
  *
  *   2. THE PEOPLE WHO NEED A FRESH PRICE CAN PRODUCE ONE. `poke()` is
  *      permissionless and costs one transaction. Everybody who is hurt by a
@@ -388,9 +399,40 @@ contract ThalerOracle is VaultLinked {
         bool wplsIs0 = p.token0() == _wpls;
         if (!wplsIs0 && p.token1() != _wpls) revert PairMissingWPLS();
         address stable = wplsIs0 ? p.token1() : p.token0();
+
+        // ── THE BASELINE MUST DESCRIBE THE SAME INSTANT AS ITS TIMESTAMP ────
+        //
+        // `price0CumulativeLast` is accurate as of the pair's OWN last
+        // `_update`, not as of now: a pool nobody has traded in six hours
+        // reports a value six hours behind. Storing it beside
+        // `block.timestamp` makes the first TWAP divide a numerator spanning
+        // [pairLastUpdate, now] by a denominator spanning [deploy, now], and a
+        // price that never moved once comes back inflated by the ratio between
+        // them — measured at 180x for a six-hour quiet period before
+        // deployment, and inflated UPWARD, which is the direction that
+        // overstates collateral.
+        //
+        // MAX_PRICE_AGE does not save it. Excluding pools whose last trade is
+        // over five minutes old only means the pool must have traded recently
+        // to count — which is exactly the trade that flushes the whole stale
+        // interval into a short measuring window.
+        //
+        // `_tryTWAP` already carries this counterfactual forward on every
+        // read. The constructor has to start from the same place or the very
+        // first average is wrong. See test/OracleInitBias.t.sol.
+        (uint112 r0, uint112 r1, uint32 tsPair) = p.getReserves();
+        uint256 cumulative = wplsIs0 ? p.price0CumulativeLast() : p.price1CumulativeLast();
+        unchecked {
+            uint32 delta = uint32(block.timestamp) - tsPair;
+            if (delta > 0 && r0 != 0 && r1 != 0) {
+                uint256 spot = wplsIs0 ? (uint256(r1) << 112) / r0 : (uint256(r0) << 112) / r1;
+                cumulative += spot * delta;
+            }
+        }
+
         d = PairData({
             pair: p,
-            priceCumulativeLast: wplsIs0 ? p.price0CumulativeLast() : p.price1CumulativeLast(),
+            priceCumulativeLast: cumulative,
             oracleTimestampLast: uint40(block.timestamp),
             stableDecimals: _getDecimals(stable),
             wplsIsToken0: wplsIs0

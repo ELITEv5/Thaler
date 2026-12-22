@@ -13,7 +13,25 @@ import { ThalerLens } from "../src/ThalerLens.sol";
  *
  *   forge script script/DeployThaler.s.sol:DeployThaler \
  *     --rpc-url https://pulsechain-rpc.publicnode.com \
- *     --broadcast --verify
+ *     --broadcast
+ *
+ * ── DO NOT PASS --verify ──────────────────────────────────────────────────
+ *
+ * It fails, and the failure is in forge, not here. Forge 1.7.1 re-encodes
+ * this script's constructor arguments and drops a leading zero byte, handing
+ * the verifier 223 bytes where `cast abi-encode` produces 224:
+ *
+ *   ERROR forge_script::transaction: Failed to decode constructor arguments
+ *   Error: ABI decoding failed: buffer overrun while deserializing
+ *
+ * The deployment itself is unaffected — the simulation produces correct
+ * values. Deploy without the flag, then verify each contract separately with
+ * explicit arguments:
+ *
+ *   forge verify-contract <address> src/ThalerOracle.sol:ThalerOracle \
+ *     --verifier blockscout \
+ *     --verifier-url https://api.scan.pulsechain.com/api \
+ *     --constructor-args $(cast abi-encode "constructor(...)" ...)
  *
  * ── ORDER, AND WHY IT IS THIS ORDER ───────────────────────────────────────
  *
@@ -26,11 +44,21 @@ import { ThalerLens } from "../src/ThalerLens.sol";
  *
  * ── THE 90 DAYS ───────────────────────────────────────────────────────────
  *
- * The deploying key can repoint the vault during the bootstrap window, under a
- * seven-day timelock, and loses even that power when the window closes on its
- * own. It is never an admin key over supply: it cannot mint, cannot burn,
- * cannot pause and cannot touch a position. Judge the vault in production
- * before the window shuts, then `seal()` both — or simply let the clock do it.
+ * The deploying key can raise the debt ceiling during the bootstrap window, up
+ * to the hard maximum fixed here at construction, and loses that power when
+ * the window closes on its own.
+ *
+ * Repointing the vault is NARROWER than the window suggests, and the script's
+ * ordering is the only chance to get it right. The ORACLE's pointer can be
+ * moved freely until it has served its first price, and under a seven-day
+ * timelock after that. The TOKEN's cannot be moved at all once the first THLR
+ * is minted — not timelocked, forbidden — because repointing it would revoke
+ * the old vault's permission to burn, and burning is how a borrower repays.
+ * So the vault that controls THLR is permanent from the first mint.
+ *
+ * It is never an admin key over supply: it cannot mint, cannot burn, cannot
+ * pause and cannot touch a position. Judge the vault BEFORE anyone borrows,
+ * then `seal()` both — or simply let the clock do it.
  */
 contract DeployThaler is Script {
     // PulseChain addresses. Pool selection and the measurements behind it are
@@ -105,10 +133,13 @@ contract DeployThaler is Script {
         console.log("");
         console.log("POKING: permissionless, 30-minute cooldown, and NO keeper ships with");
         console.log("  this. That is deliberate. A sparse caller is not a broken one:");
-        console.log("  catch-up consumes up to MAX_CATCHUP_STEPS missed periods - six hours");
-        console.log("  of staircase - in a single call, so twice a day tracks the market as");
-        console.log("  well as every half hour would. Minting advances the oracle too, and");
-        console.log("  a liquidator is paid to walk the staircase down to their position.");
+        console.log("  catch-up consumes up to MAX_CATCHUP_STEPS missed periods - SIX HOURS");
+        console.log("  of staircase - in a single call. So poking at least every six hours");
+        console.log("  is EXACTLY as good as every half hour, and past six hours apart the");
+        console.log("  catch-up saturates and the price falls behind. Six hours is the");
+        console.log("  number, not a vague 'sparse is fine'. Minting and collateral");
+        console.log("  withdrawal advance the oracle too, and a liquidator is paid to walk");
+        console.log("  the staircase down to their position.");
         console.log("  SO: put poke() in the UI, show the price age next to it, and let the");
         console.log("  people who need a fresh price produce one. If that proves not to be");
         console.log("  enough, pay for pokes from a SEPARATE contract - poke() needs no");

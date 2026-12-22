@@ -7,11 +7,14 @@ open debt.
 
 > ### Status: unaudited. Treat it accordingly.
 >
-> These contracts have **not had a paid human audit**. They have had two rounds
-> of automated adversarial review, 428 tests including fork tests against live
-> PulseChain state, and stateful invariant campaigns — and two real defects were
-> still found afterwards, by reading the code and by diffing it against its
-> upstream reference. Neither was caught by the suite.
+> These contracts have **not had a paid human audit**. They have had three
+> rounds of automated adversarial review, 432 tests including fork tests against
+> live PulseChain state, and stateful invariant campaigns — and every round
+> found real defects the suite had not. The third round found an oracle that
+> inflated its first TWAP by 180x after a quiet pool, and a liquidation path
+> that could be starved by the shape of the vault list. Both are fixed and both
+> now have regression tests. The pattern matters more than the individual bugs:
+> a passing suite has coexisted with every defect found so far.
 >
 > The first deployment is deliberately capped at **50,000 THLR** of total debt.
 > That cap is the safety mechanism, not the test suite. Do not put in more than
@@ -35,9 +38,15 @@ Stability Pool, which needs nothing from the caller but gas.
 Two mechanisms hold the peg:
 
 - **Redemption.** Anyone may hand in THLR and take collateral out of the riskiest
-  vault at face value, for a fee starting at 0.5%. This puts a floor under THLR
-  without depending on how deep any DEX pool happens to be, which is what makes
-  the design size-independent.
+  vault at face value, for a fee starting at 0.5%. This is what stops arbitrage
+  from depending on THLR's own DEX depth: a redeemer never has to sell THLR into
+  its pool, so the mechanism does not get weaker as THLR's float grows.
+  It is **not** an unconditional dollar floor. What a redeemer receives is PLS
+  at the protocol's price, and turning that into dollars still needs an external
+  market. The fee rises with redemption volume to a 10% cap, the walk skips any
+  vault already under the 110% liquidation threshold, and if the protocol's
+  price sits above the market's the redemption is worth less than its face
+  value. Read it as removing one specific dependency, not as a guarantee.
 - **The Stability Pool.** Depositors pre-commit THLR to absorb liquidations and
   receive the discounted collateral, plus interest revenue as auto-compounding
   yield.
@@ -62,15 +71,33 @@ Further guards: a cumulative-drift check so many small steps cannot do what one
 large step may not, a spot-divergence arm whose liquidation price is hard-clamped
 to the committed TWAP, and a rolling 24-hour minimum of real pool depth that
 caps system debt — so capacity rises on its own as PulseChain liquidity rises,
-but flash-supplied depth buys nothing.
+while flash-supplied depth buys nothing, because adding liquidity cannot raise a
+minimum. The converse is the honest caveat: a rolling minimum over periodic
+samples does not prove liquidity was continuously available *between* samples,
+and it says nothing about what executing against that depth would cost in a
+stressed market. It is a bound on the obviously-too-large, not a measurement of
+withdrawable liquidity, which is a further reason to keep the hard ceiling low.
+
+The five pools are also less independent than their count suggests: every one is
+quoted against a **bridged** stablecoin, so they share bridge and peg risk. Five
+pools protect against one pool being manipulated. They do not protect against
+the dollar references moving together.
 
 ### There is no keeper, and that is deliberate
 
 `poke()` is permissionless, has a 30-minute cooldown, and no keeper bot ships
-with this protocol. A sparse caller is not a broken one: one call consumes up to
-**12** missed periods, so somebody calling twice a day produces the same
-committed price as somebody calling every half hour. Minting advances the oracle
-too, and a liquidator is paid to walk the staircase down to their target.
+with this protocol. A sparse caller is not a broken one, but sparseness has a
+hard limit: one call consumes at most **12** missed 30-minute periods, which is
+**6 hours** of movement. Anyone poking at least every 6 hours produces exactly
+the same committed price as somebody poking every half hour. Past 6 hours apart,
+the catch-up saturates and the committed price falls behind the market — by up
+to 30.6% of downward movement or 3.1x of upward movement per call. Minting and
+collateral withdrawal advance the oracle too, and a liquidator is paid to walk
+the staircase down to their target, so in practice activity keeps it fed.
+
+The number to watch is therefore the gap between pokes, not the number of
+pokes. A front end should show the price age and make `poke()` a one-click
+action whenever it exceeds a couple of hours.
 
 If you build a front end, put `poke()` in it and show the price age next to it.
 If incentives ever prove necessary, pay for pokes from a *separate* contract —
@@ -111,23 +138,96 @@ when its primary feed went quiet and a fake price was reported through its
 fallback — but it is a trade, and the oracle is the attempt to make the DEX route
 survivable. Nobody has run this design in production anywhere.
 
+## When it goes wrong
+
+Two questions deserve a straight answer before anybody lends this protocol
+money, because both have answers that are worse than the happy path.
+
+### How fast can it recognise a crash?
+
+A vault opened at exactly 150% is liquidatable after a **26.7%** fall in PLS and
+underwater after **33.3%**. That is not much room, and the oracle admits bad
+news deliberately slowly, so the two have to be read together:
+
+| Time from a sudden crash | Worst price the protocol will liquidate at |
+|---|---|
+| 0–90 min | committed price, unmoved |
+| 90 min | −15% (spot arm opens, hard-clamped to 15% under the committed price) |
+| ~4 h, given one `poke()` | −30.6% of committed, and −41% after the clamp |
+
+The 4-hour figure is the downward confirmation time, and the jump at the end of
+it is large because one call consumes twelve 3% steps at once rather than one.
+So full recognition of a crash takes about **four hours and one poke**, with
+partial recognition at ninety minutes.
+
+That is fast enough for a 150% vault against a crash that takes longer than
+about four hours, and **not** fast enough against one that does 33% inside that
+window. PulseChain has done moves of that size. The honest summary is that the
+staircase trades protection-from-wicks for exposure-to-genuine-crashes, and the
+low debt ceiling is what bounds the cost of being wrong about the trade.
+
+The poke is the load-bearing assumption. Nobody is paid to make it on a
+schedule — but the first liquidator is paid to make it, because the walk down
+is what makes their target liquidatable, so the incentive appears exactly when
+it is needed. That is reasoning, not evidence. It has never been tested with
+real money at risk.
+
+### Who absorbs a loss the collateral cannot cover?
+
+Plainly: **nobody is obliged to, and until somebody volunteers the loss sits as
+unbacked THLR.**
+
+When a liquidation leaves debt with no collateral behind it, the vault records
+it in `badDebtAccumulated` and stops pretending the position exists. From there:
+
+- `surplusBuffer` is applied against it automatically whenever both are
+  non-zero. The buffer only fills from interest collected while the Stability
+  Pool is **empty** — when the pool has depositors, all interest goes to them,
+  so a funded pool builds no reserve.
+- `settleDebt` and `clearBadDebt` let anyone retire it voluntarily. Neither is
+  profitable; they are cleanup, not arbitrage.
+
+Liquity's answer to this is to redistribute the shortfall across remaining
+borrowers. Thaler does not do that, so the loss is not assigned to anyone — it
+is diluted across every THLR holder as a reduction in backing per token. That
+is a deliberate choice (redistribution can cascade, turning one insolvency into
+several) but it is a weaker answer, and it is the single largest open question
+in the design. A reserve funded by a fixed slice of interest regardless of pool
+state would be the obvious improvement, at the cost of Stability Pool yield.
+
 ## Contracts
 
 | File | Runtime | Role |
 |---|---|---|
 | `src/Thaler.sol` | 11,815 | the ERC20 + EIP-2612. Mint and burn only by the linked vault; cannot burn an unapproved balance |
 | `src/ThalerOracle.sol` | 15,263 | WPLS/USD from five PulseX pools; reserve-weighted median of TWAPs, asymmetric staircase |
-| `src/ThalerVault.sol` | 23,300 | borrowing, liquidation, Stability Pool, redemption |
+| `src/ThalerVault.sol` | 22,818 | borrowing, liquidation, Stability Pool, redemption |
 | `src/ThalerSortedVaults.sol` | 3,122 | borrowers ordered by risk; `getLast()` is the redemption target |
 | `src/ThalerLens.sol` | 9,784 | read-only helpers. Holds no state, has no privileges, cannot move a token |
 | `src/VaultLinked.sol` | — | the bootstrap-window state machine shared by token and oracle |
 
 ### The deployer key, and what it cannot do
 
-For 90 days after deployment the deploying key may repoint the vault, under a
-seven-day timelock, and may raise the debt ceiling up to a permanent hard
-maximum. It loses both powers when the window closes, whether or not anyone acts.
-It can be surrendered early by calling `seal()`.
+For 90 days after deployment the deploying key may raise the debt ceiling, up to
+a permanent hard maximum fixed at construction. It loses that power when the
+window closes, whether or not anyone acts, and can surrender it early with
+`seal()`.
+
+Repointing the vault is narrower than that window suggests, and deliberately so:
+
+- **The token's vault is fixed at the first mint, permanently.** Not timelocked
+  — forbidden. Repointing the token would revoke the old vault's permission to
+  burn, and burning is how a borrower repays, so every open position would be
+  left unable to repay and unable to recover its collateral. Notice does not
+  help when the thing being removed is the exit itself.
+- **The oracle's vault pointer** can be moved freely until the oracle has served
+  its first price, and after that under a seven-day timelock while the window is
+  open. Repointing a price feed takes nothing from anybody, because positions
+  are held by the vault.
+
+The practical consequence: **once the first THLR exists, the vault that controls
+it cannot be replaced.** Judge the vault before anyone borrows, not during the
+90 days.
 
 It is **never** an admin key over supply. It cannot mint, cannot burn, cannot
 pause, cannot blacklist and cannot touch anybody's position. Unlimited minting by
@@ -160,7 +260,7 @@ little.
 
 ## Integrating
 
-Three things will bite a front end that does not expect them:
+Four things will bite a front end that does not expect them:
 
 1. **Insert hints.** `depositPLS`, `mint` and friends take `prevHint`/`nextHint`
    for the sorted list. Compute them with `findInsertPosition`; the list reverts
@@ -169,7 +269,13 @@ Three things will bite a front end that does not expect them:
 2. **Poke and mint are two transactions.** `isUXSafe()` is evaluated *before* the
    oracle advances, so a stale price must be refreshed in its own transaction
    first.
-3. **Offer `clearAuctionClock`.** A vault that recovered because the price rose
+3. **`liquidateFromStabilityPool` takes hints too.** Its signature is
+   `(user, prevHint, nextHint)`. A *partial* offset leaves the vault in the
+   list at a safer position and has to walk there; `address(0), address(0)` is
+   fine for ordinary lists, but a densely packed one will revert
+   `HintRequired` without a hint. Compute it from the vault's predicted
+   post-offset ratio.
+4. **Offer `clearAuctionClock`.** A vault that recovered because the price rose
    still carries a liquidation clock until somebody clears it. It is
    permissionless and idempotent, and leaving it uncalled costs the borrower up
    to 3% of collateral in excess liquidation bonus.

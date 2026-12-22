@@ -233,7 +233,7 @@ contract VaultHandler is Test {
         address t = _actor(target);
         if (a == t) return;
         vm.prank(a);
-        try vault.liquidateFromStabilityPool(t) {
+        try vault.liquidateFromStabilityPool(t, address(0), address(0)) {
             poolLiquidations++;
         } catch { }
     }
@@ -338,7 +338,7 @@ contract VaultHandler is Test {
         if (a == t) return;
 
         vm.prank(a);
-        try vault.liquidateFromStabilityPool(t) {
+        try vault.liquidateFromStabilityPool(t, address(0), address(0)) {
             poolLiquidations++;
             return;
         } catch { }

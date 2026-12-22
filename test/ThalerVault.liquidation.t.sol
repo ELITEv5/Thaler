@@ -133,7 +133,7 @@ contract ThalerVaultLiquidationTest is ThalerVaultTestBase {
         uint256 carolBefore = carol.balance;
 
         vm.prank(carol);
-        vault.liquidateFromStabilityPool(alice);
+        vault.liquidateFromStabilityPool(alice, address(0), address(0));
 
         assertEq(vault.debtOf(alice), 0, "the pool must have absorbed the whole debt");
         assertGt(carol.balance, carolBefore, "the caller must get a tip for the gas");
@@ -145,7 +145,7 @@ contract ThalerVaultLiquidationTest is ThalerVaultTestBase {
         _crash();
         vm.prank(carol);
         vm.expectRevert(ThalerVault.StabilityPoolEmpty.selector);
-        vault.liquidateFromStabilityPool(alice);
+        vault.liquidateFromStabilityPool(alice, address(0), address(0));
     }
 
     /// A pool that can almost but not quite cover the vault must not leave a
@@ -156,7 +156,7 @@ contract ThalerVaultLiquidationTest is ThalerVaultTestBase {
         _crash();
 
         vm.prank(carol);
-        vault.liquidateFromStabilityPool(alice);
+        vault.liquidateFromStabilityPool(alice, address(0), address(0));
 
         uint256 left = vault.debtOf(alice);
         assertGt(left, 0);
@@ -168,7 +168,7 @@ contract ThalerVaultLiquidationTest is ThalerVaultTestBase {
         vault.provideToStabilityPool(1000e18);
         _crash();
         vm.prank(carol);
-        vault.liquidateFromStabilityPool(alice);
+        vault.liquidateFromStabilityPool(alice, address(0), address(0));
 
         uint256 gain = vault.getDepositorCollateralGain(bob);
         assertGt(gain, 0);
@@ -187,7 +187,7 @@ contract ThalerVaultLiquidationTest is ThalerVaultTestBase {
         vault.provideToStabilityPool(1000e18);
         _crash();
         vm.prank(carol);
-        vault.liquidateFromStabilityPool(alice);
+        vault.liquidateFromStabilityPool(alice, address(0), address(0));
 
         // Bob's deposit was entirely consumed covering Alice.
         assertEq(vault.getCompoundedStabilityDeposit(bob), 0, "precondition: wiped out");
@@ -310,7 +310,7 @@ contract ThalerVaultAccountingTest is ThalerVaultTestBase {
         // deeper than usual to put her under the liquidation line.
         oracle.setPrice(PLS_PRICE / 2);
         vm.prank(bob);
-        vault.liquidateFromStabilityPool(alice); // collateral to depositors
+        vault.liquidateFromStabilityPool(alice, address(0), address(0)); // collateral to depositors
 
         _warp(vault.SP_WITHDRAW_COOLDOWN() + 1);
         vm.prank(bob);
