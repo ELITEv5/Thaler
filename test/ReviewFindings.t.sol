@@ -29,9 +29,13 @@ contract ReviewRegressionsVault is ThalerVaultTestBase {
         _warp(365 days);
         vault.realizeInterest();
 
-        assertApproxEqRel(vault.totalDebt(), 1005e18, 1e15);
+        assertApproxEqRel(vault.totalDebt(), 1010e18, 1e15);
         assertGe(thlr.totalSupply(), vault.totalDebt(), "every debt must have a token that can settle it");
-        assertEq(vault.surplusBuffer(), thlr.balanceOf(address(vault)), "the surplus must be real, held tokens");
+        assertEq(
+            vault.surplusBuffer() + vault.lossReserve(),
+            thlr.balanceOf(address(vault)),
+            "the surplus and the reserve must both be real, held tokens"
+        );
     }
 
     /// And the consequence: the borrower can actually get out. They still have
@@ -68,6 +72,11 @@ contract ReviewRegressionsVault is ThalerVaultTestBase {
 
         assertEq(vault.surplusBuffer(), 0);
         assertApproxEqRel(vault.getCompoundedStabilityDeposit(alice), 500e18 + surplus, 1e15);
+
+        // And the reserve is NOT swept with it. This is the whole reason it is
+        // a separate balance: `sweepSurplusToPool()` is a permissionless drain,
+        // so a reserve sharing the buffer would be emptied by this very call.
+        assertGt(vault.lossReserve(), 0, "the reserve must survive a sweep");
     }
 
     /// @dev FINDING 5. `clearBadDebt` had no floor on the remainder, so a caller

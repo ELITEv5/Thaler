@@ -223,7 +223,7 @@ contract ThalerVaultBasicsTest is ThalerVaultTestBase {
         _warp(365 days);
 
         uint256 owed = vault.debtOf(alice);
-        assertApproxEqRel(owed, 500e18 + 2.5e18, 0.01e18, "a year at 0.5% on 500");
+        assertApproxEqRel(owed, 500e18 + 5e18, 0.01e18, "a year at 1% on 500");
         assertEq(thlr.balanceOf(alice), 500e18);
 
         vm.prank(alice);
@@ -303,9 +303,9 @@ contract ThalerVaultInterestTest is ThalerVaultTestBase {
     function test_IndexIsAPureFunctionOfTime() public {
         assertEq(vault.debtIndex(), 1e18);
         _warp(365 days);
-        assertApproxEqRel(vault.debtIndex(), 1.005e18, 1e12, "0.5% after a year");
+        assertApproxEqRel(vault.debtIndex(), 1.01e18, 1e12, "1% after a year");
         _warp(365 days);
-        assertApproxEqRel(vault.debtIndex(), 1.010e18, 1e12, "simple, not compound");
+        assertApproxEqRel(vault.debtIndex(), 1.02e18, 1e12, "simple, not compound");
     }
 
     /// @dev THE property the global index exists for. Accruing per vault on
@@ -352,7 +352,8 @@ contract ThalerVaultInterestTest is ThalerVaultTestBase {
         _open(alice, 1000e18, 500e18);
         _warp(365 days);
         vault.realizeInterest();
-        assertApproxEqRel(vault.surplusBuffer(), 2.5e18, 0.01e18);
+        assertApproxEqRel(vault.surplusBuffer(), 3.75e18, 0.01e18, "1% of 500, less the 25% reserve cut");
+        assertApproxEqRel(vault.lossReserve(), 1.25e18, 0.01e18, "and the cut itself");
     }
 
     function test_InterestPaysStabilityDepositorsWhenThePoolIsNotEmpty() public {
@@ -364,7 +365,7 @@ contract ThalerVaultInterestTest is ThalerVaultTestBase {
         vault.realizeInterest();
 
         assertApproxEqRel(
-            vault.getCompoundedStabilityDeposit(alice), 102.5e18, 0.01e18, "a year of fees on 500 of debt"
+            vault.getCompoundedStabilityDeposit(alice), 103.75e18, 0.01e18, "a year of fees on 500 of debt, net of the reserve cut"
         );
         assertEq(vault.surplusBuffer(), 0);
     }

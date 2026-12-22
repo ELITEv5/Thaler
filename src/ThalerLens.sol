@@ -13,6 +13,7 @@ interface IVaultReads {
     function stabilityPoolCollateral() external view returns (uint256);
     function totalStabilityDeposits() external view returns (uint256);
     function surplusBuffer() external view returns (uint256);
+    function lossReserve() external view returns (uint256);
     function badDebtAccumulated() external view returns (uint256);
     function collateralRatio(address) external view returns (uint256);
     function nominalCollateralRatio(address) external view returns (uint256);
@@ -294,7 +295,7 @@ contract ThalerLens {
     }
 
     function systemEquity() external view returns (int256) {
-        return int256(vault.surplusBuffer()) - int256(vault.badDebtAccumulated());
+        return int256(vault.surplusBuffer() + vault.lossReserve()) - int256(vault.badDebtAccumulated());
     }
 
     function getStabilityPoolStats()

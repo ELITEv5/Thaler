@@ -8,7 +8,7 @@ open debt.
 > ### Status: unaudited. Treat it accordingly.
 >
 > These contracts have **not had a paid human audit**. They have had three
-> rounds of automated adversarial review, 441 tests including fork tests against
+> rounds of automated adversarial review, 448 tests including fork tests against
 > live PulseChain state, and stateful invariant campaigns — and every round
 > found real defects the suite had not. The third round found an oracle that
 > inflated its first TWAP by 180x after a quiet pool, and a liquidation path
@@ -25,9 +25,19 @@ open debt.
 ## How it works
 
 Deposit PLS as collateral and mint THLR against it, up to a **150%** collateral
-ratio. Interest accrues at **0.5%/year, simple**, through a global index that is
+ratio. Interest accrues at **1%/year, simple**, through a global index that is
 a pure function of time — so two identical positions always owe identical
 amounts, regardless of how often either has been touched.
+
+One consequence of simple interest worth stating plainly, because the contract
+is immutable and cannot be corrected later: **the index runs from protocol
+genesis, so a fixed coefficient is not a fixed APR.** The effective first-year
+rate on a loan opened `t` years after genesis is `r / (1 + r*t)` — 1.00% at
+genesis, 0.91% in year ten, 0.83% in year twenty, 0.67% in year fifty. The
+decay is slow enough to be a rounding error over any realistic horizon, and
+fixing it would mean exponential compounding that the contract has no room
+left for, but it is a real property and nobody should discover it later from
+the arithmetic.
 
 A position becomes liquidatable below **110%**. Liquidation is a Dutch auction:
 the bonus paid to the liquidator opens at **2%** and rises to **5%** over three
@@ -240,20 +250,41 @@ unbacked THLR.**
 When a liquidation leaves debt with no collateral behind it, the vault records
 it in `badDebtAccumulated` and stops pretending the position exists. From there:
 
-- `surplusBuffer` is applied against it automatically whenever both are
-  non-zero. The buffer only fills from interest collected while the Stability
-  Pool is **empty** — when the pool has depositors, all interest goes to them,
-  so a funded pool builds no reserve.
-- `settleDebt` and `clearBadDebt` let anyone retire it voluntarily. Neither is
-  profitable; they are cleanup, not arbitrage.
+- **`lossReserve` is spent first.** A quarter of all realised interest is
+  retained here rather than paid to depositors, up to a cap of 5% of
+  outstanding debt, after which the whole fee goes to depositors again. It is a
+  separate balance from `surplusBuffer` for one specific reason:
+  `sweepSurplusToPool()` is a permissionless drain, so a reserve kept in the
+  buffer would be handed to depositors by any passer-by. Nothing pays
+  `lossReserve` out. The only way it leaves is being burned against bad debt.
+- `surplusBuffer` is applied next. The buffer only fills from interest
+  collected while the Stability Pool is **empty**, and is swept to depositors
+  once there are any, so it is money in transit rather than a reserve.
+- `settleDebt` and `clearBadDebt` let anyone retire the remainder voluntarily.
+  Neither is profitable; they are cleanup, not arbitrage.
 
-Liquity's answer to this is to redistribute the shortfall across remaining
-borrowers. Thaler does not do that, so the loss is not assigned to anyone — it
-is diluted across every THLR holder as a reduction in backing per token. That
-is a deliberate choice (redistribution can cascade, turning one insolvency into
-several) but it is a weaker answer, and it is the single largest open question
-in the design. A reserve funded by a fixed slice of interest regardless of pool
-state would be the obvious improvement, at the cost of Stability Pool yield.
+Liquity's answer is to redistribute the shortfall across remaining borrowers,
+and Liquid Loans does the same on this chain. Thaler does not, so **any loss
+beyond the reserve is not assigned to anyone** — it is diluted across every THLR
+holder as a reduction in backing per token. That is a deliberate choice
+(redistribution can cascade, turning one insolvency into several) but it is a
+weaker answer, and it remains the largest open question in the design.
+
+Be clear about what the reserve does and does not do. It accrues at 0.25% of
+debt per year, so **it is not a backstop in year one** — at the 50,000 THLR
+launch ceiling that is 125 THLR a year against events that run to hundreds. It
+is a mechanism that exists and is accruing before the ceiling is ever raised,
+which is a different and more modest claim. Until it is large, the thing
+actually bounding the loss is the debt ceiling.
+
+There is also a reason to prefer a *larger Stability Pool* over a larger
+reserve, and it is the stronger argument of the two. At a required depositor
+return `y`, the pool settles near `(rate x poolShare) / y` of total debt — so
+the interest rate is really a decision about **how much Stability Pool the
+system can rent**. A deeper pool absorbs losses *before* they become bad debt
+at all, which strictly dominates a reserve that pays for one afterwards. That
+is why the cut is 25% rather than half: it is sized to leave the pool bigger
+than a 0.5% rate paid in full, not merely as big.
 
 ## What you are trusting
 
@@ -319,10 +350,15 @@ place to claim it is settled.
 |---|---|---|
 | `src/Thaler.sol` | 11,815 | the ERC20 + EIP-2612. Mint and burn only by the linked vault; cannot burn an unapproved balance |
 | `src/ThalerOracle.sol` | 15,263 | WPLS/USD from five PulseX pools; reserve-weighted median of TWAPs, asymmetric staircase |
-| `src/ThalerVault.sol` | 22,818 | borrowing, liquidation, Stability Pool, redemption |
+| `src/ThalerVault.sol` | 23,489 | borrowing, liquidation, Stability Pool, redemption |
 | `src/ThalerSortedVaults.sol` | 3,122 | borrowers ordered by risk; `getLast()` is the redemption target |
-| `src/ThalerLens.sol` | 9,784 | read-only helpers. Holds no state, has no privileges, cannot move a token |
+| `src/ThalerLens.sol` | 9,883 | read-only helpers. Holds no state, has no privileges, cannot move a token |
 | `src/VaultLinked.sol` | — | the bootstrap-window state machine shared by token and oracle |
+
+`ThalerVault` is within **1,087 bytes** of the 24,576-byte limit. That is about
+a quarter of what the last round of fixes cost, so any further change to the
+vault should assume something has to come out to make room. It is a design
+constraint now, not just a number.
 
 ### The deployer key, and what it cannot do
 

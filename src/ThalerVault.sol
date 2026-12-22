@@ -198,7 +198,29 @@ contract ThalerVault is ReentrancyGuard {
     uint256 public constant WITHDRAW_COOLDOWN = 300;
 
     // ── Interest ─────────────────────────────────────────────────────────────
-    uint256 public constant INTEREST_BPS = 50; // 0.5% per year, simple
+    uint256 public constant INTEREST_BPS = 100; // 1% per year, simple
+
+    /// @notice The share of realised interest retained against future losses
+    ///         instead of being paid to Stability Pool depositors.
+    /// @dev    Depositors therefore see 0.75%/yr of debt rather than 1%, which
+    ///         is still half again what a 0.5% rate paid them in full. The
+    ///         point of raising the rate and then taking a cut of it is that
+    ///         nobody in the previous design is made worse off to fund the
+    ///         reserve: the cut comes out of the increase.
+    uint256 public constant RESERVE_CUT_BPS = 2500; // 25% of interest
+
+    /// @notice The reserve stops accruing at this share of outstanding debt,
+    ///         after which depositors take the whole fee.
+    /// @dev    Self-limiting, because an uncapped reserve is dead capital and
+    ///         there is no governance here to decide when it is enough. Maker
+    ///         caps its surplus buffer and burns the excess as MKR; Thaler has
+    ///         no token to burn, so the cap has to hand the flow back to
+    ///         depositors instead. If debt is later repaid far enough that the
+    ///         reserve exceeds the cap, the excess simply stops growing — it
+    ///         is NOT returned, because every path that returns it is a path
+    ///         that drains it, which is the defect this whole mechanism exists
+    ///         to avoid.
+    uint256 public constant RESERVE_CAP_BPS = 500; // 5% of total debt
     uint256 public constant SECONDS_PER_YEAR = 31_536_000;
 
     // ── Liquidation ──────────────────────────────────────────────────────────
@@ -270,6 +292,22 @@ contract ThalerVault is ReentrancyGuard {
     uint256 public lastRealizedIndex;
 
     uint256 public surplusBuffer;
+
+    /// @notice Interest retained to absorb bad debt before it is socialised
+    ///         across THLR holders.
+    /// @dev    THE DISTINCTION FROM `surplusBuffer` IS THE WHOLE MECHANISM.
+    ///         `surplusBuffer` is depositor money in transit — interest that
+    ///         accrued with nobody to pay it to — and `sweepSurplusToPool()`
+    ///         is a permissionless drain that hands all of it over the moment
+    ///         there are depositors. A reserve routed there would be swept to
+    ///         zero by anyone, immediately, for ever.
+    ///
+    ///         This balance has NO such path. The only way it leaves is
+    ///         `_reconcile()` burning it against `badDebtAccumulated`. There
+    ///         is deliberately no sweep, no withdraw, and no admin reach: not
+    ///         because a withdrawal would be abused, but because a reserve
+    ///         anyone can move is not a reserve.
+    uint256 public lossReserve;
     uint256 public badDebtAccumulated;
 
     // ── Redemption state ─────────────────────────────────────────────────────
@@ -370,6 +408,8 @@ contract ThalerVault is ReentrancyGuard {
     event VaultRedeemedAgainst(address indexed user, uint256 debtCancelled, uint256 collateralTaken, bool closed);
     event BadDebtCleared(address indexed user, uint256 collateralReturned, uint256 debtRepaid, address indexed caller);
     event BadDebtRecorded(address indexed user, uint256 amount);
+    event LossReserveFunded(uint256 amount, uint256 cap);
+    event LossReserveApplied(uint256 amount);
     event DebtSettled(uint256 amount, address indexed settler);
     event SurplusReconciled(uint256 amount);
     event VaultMarkedUndercollateralized(address indexed user, uint256 timestamp);
@@ -1296,14 +1336,46 @@ contract ThalerVault is ReentrancyGuard {
         // against.
         thaler.mint(address(this), feeAmount);
 
+        // ── THE RETAINED SLICE ──────────────────────────────────────────────
+        // Taken BEFORE the pool-is-empty branch, deliberately. Routing the cut
+        // only while there are depositors would build no reserve at all during
+        // the period that needs one most: a new protocol with an empty pool and
+        // every borrower early. The reserve's share does not depend on whether
+        // anyone happens to be staking.
+        //
+        // `cut` can never consume the whole fee, because it is 25% of it, so
+        // the routing below always has something to route.
+        uint256 cut = (feeAmount * RESERVE_CUT_BPS) / 10_000;
+        if (cut > 0) {
+            uint256 cap = lossReserveCap();
+            uint256 held = lossReserve;
+            if (held + cut > cap) cut = held < cap ? cap - held : 0;
+            if (cut > 0) {
+                lossReserve = held + cut;
+                feeAmount -= cut;
+                emit LossReserveFunded(cut, cap);
+            }
+        }
+
         uint256 deposits = totalStabilityDeposits;
         if (deposits == 0) {
             surplusBuffer += feeAmount;
-            _reconcile();
-            return;
+        } else {
+            _creditFeeToPool(feeAmount, deposits);
         }
 
-        _creditFeeToPool(feeAmount, deposits);
+        // Called on BOTH paths now, where it used to run only on the empty-pool
+        // one: the reserve can have grown either way, and a reserve that has
+        // grown while bad debt is outstanding should be spent on it at once
+        // rather than waiting for the next unrelated call. Early-returns on a
+        // single SLOAD when there is no bad debt, which is the normal case.
+        _reconcile();
+    }
+
+    /// @notice The share of outstanding debt at which `lossReserve` stops
+    ///         accruing and depositors take the whole fee again.
+    function lossReserveCap() public view returns (uint256) {
+        return (totalDebt() * RESERVE_CAP_BPS) / 10_000;
     }
 
     /// @dev Grow every depositor's balance by `feeAmount` proportionally. The
@@ -1368,13 +1440,34 @@ contract ThalerVault is ReentrancyGuard {
     ///      self-consistent only if the surplus was never minted either, and
     ///      that is the shortfall described above.
     function _reconcile() internal {
-        if (surplusBuffer > 0 && badDebtAccumulated > 0) {
-            uint256 applied = surplusBuffer < badDebtAccumulated ? surplusBuffer : badDebtAccumulated;
-            surplusBuffer -= applied;
-            badDebtAccumulated -= applied;
+        uint256 bad = badDebtAccumulated;
+        if (bad == 0) return;
+        uint256 remaining = bad;
+
+        // The reserve is spent FIRST. It exists for exactly this and nothing
+        // else, whereas `surplusBuffer` is money depositors are owed and will
+        // be handed on the next sweep — so reaching for the buffer while a
+        // reserve is sitting there would charge depositors for a loss the
+        // protocol had already set money aside to cover.
+        uint256 reserve = lossReserve;
+        if (reserve > 0) {
+            uint256 applied = reserve < remaining ? reserve : remaining;
+            lossReserve = reserve - applied;
+            remaining -= applied;
+            thaler.burn(applied);
+            emit LossReserveApplied(applied);
+        }
+
+        uint256 surplus = surplusBuffer;
+        if (surplus > 0 && remaining > 0) {
+            uint256 applied = surplus < remaining ? surplus : remaining;
+            surplusBuffer = surplus - applied;
+            remaining -= applied;
             thaler.burn(applied);
             emit SurplusReconciled(applied);
         }
+
+        if (remaining != bad) badDebtAccumulated = remaining;
     }
 
     function reconcile() external {

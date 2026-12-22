@@ -415,7 +415,7 @@ contract ThalerVaultInvariantsTest is Test {
     function invariant_PoolCustodyMatchesItsLedgers() public view {
         assertEq(
             thlr.balanceOf(address(vault)),
-            vault.totalStabilityDeposits() + vault.surplusBuffer(),
+            vault.totalStabilityDeposits() + vault.surplusBuffer() + vault.lossReserve(),
             "custody drifted from the ledgers that claim it"
         );
     }
