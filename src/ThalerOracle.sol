@@ -980,26 +980,22 @@ contract ThalerOracle is VaultLinked {
     function _getMedianPrice() internal returns (uint256) {
         uint256[5] memory px;
         bool[5] memory valid;
-        uint8[5] memory decs;
         uint256[5] memory w;
 
+        // `_tryTWAP` already returns 1e18. It has to: the decimal scale must be
+        // applied inside its division, not to its result.
         (px[0], valid[0], w[0]) = _tryTWAP(pairDAIv1);
-        decs[0] = pairDAIv1.stableDecimals;
         (px[1], valid[1], w[1]) = _tryTWAP(pairDAIv2);
-        decs[1] = pairDAIv2.stableDecimals;
         (px[2], valid[2], w[2]) = _tryTWAP(pairUSDCv1);
-        decs[2] = pairUSDCv1.stableDecimals;
         (px[3], valid[3], w[3]) = _tryTWAP(pairUSDCv2);
-        decs[3] = pairUSDCv2.stableDecimals;
         (px[4], valid[4], w[4]) = _tryTWAP(pairUSDT);
-        decs[4] = pairUSDT.stableDecimals;
 
         uint256[5] memory prices;
         uint256[5] memory weights;
         uint8 count;
         for (uint8 i; i < 5; i++) {
             if (!valid[i] || px[i] == 0) continue;
-            prices[count] = _normalizeTo1e18(px[i], decs[i]);
+            prices[count] = px[i];
             weights[count] = w[i];
             count++;
         }
@@ -1035,7 +1031,13 @@ contract ThalerOracle is VaultLinked {
         }
 
         uint256 diff = cumulative - d.priceCumulativeLast;
-        uint256 avg = Math.mulDiv(diff, PRECISION, uint256(elapsed) << 112);
+        // Same rule as `_spotMedian`: the cumulative is a ratio of RAW token
+        // units, so the decimal scale belongs in the numerator, before the
+        // division. Taking the quotient first and rescaling after truncates a
+        // 6-decimal pool's price to a single digit.
+        uint256 avg = Math.mulDiv(
+            diff, PRECISION * (10 ** (18 - d.stableDecimals)), uint256(elapsed) << 112
+        );
 
         d.priceCumulativeLast = cumulative;
         d.oracleTimestampLast = uint40(block.timestamp);
@@ -1066,10 +1068,15 @@ contract ThalerOracle is VaultLinked {
             uint256 scaledReserve = uint256(stableReserve) * (10 ** (18 - arr[i].stableDecimals));
             if (scaledReserve < MIN_RESERVE_USD) continue;
 
-            uint256 p = arr[i].wplsIsToken0
-                ? (uint256(r1) * PRECISION) / r0
-                : (uint256(r0) * PRECISION) / r1;
-            px[count] = _normalizeTo1e18(p, arr[i].stableDecimals);
+            // SCALE BEFORE DIVIDING. `scaledReserve` is the stable side already
+            // carried to 18 decimals; dividing the RAW reserve first and
+            // rescaling afterwards destroys the price, because for a 6-decimal
+            // stable against 18-decimal WPLS the quotient is a single digit.
+            // That was live: every USDC and USDT pool reported a multiple of
+            // 1e-6 USD, 18% below the DAI pools, and carried enough depth to
+            // own the median.
+            uint256 wplsReserve = arr[i].wplsIsToken0 ? uint256(r0) : uint256(r1);
+            px[count] = Math.mulDiv(scaledReserve, PRECISION, wplsReserve);
             weights[count] = scaledReserve;
             count++;
             ts = t0;
@@ -1091,12 +1098,6 @@ contract ThalerOracle is VaultLinked {
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────
-
-    function _normalizeTo1e18(uint256 price, uint8 dec) internal pure returns (uint256) {
-        if (dec == 18) return price;
-        if (dec < 18) return price * 10 ** (18 - dec);
-        return price / 10 ** (dec - 18);
-    }
 
     function _getDecimals(address token) internal view returns (uint8) {
         (bool ok, bytes memory data) = token.staticcall(abi.encodeWithSignature("decimals()"));

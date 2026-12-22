@@ -93,6 +93,45 @@ quoted against a **bridged** stablecoin, so they share bridge and peg risk. Five
 pools protect against one pool being manipulated. They do not protect against
 the dollar references moving together.
 
+### Scale before you divide
+
+Three of the five pools quote against a **6-decimal** stablecoin (USDC twice,
+USDT); the other two against 18-decimal DAI. A price derived by dividing the raw
+stable reserve by the WPLS reserve and rescaling the quotient afterwards is
+destroyed for the 6-decimal pools: at PLS prices around `1e-6` USD that quotient
+is a single digit, so the pool can only report whole multiples of `$0.000001`.
+
+That was this oracle's behaviour until it was found during deploy preparation.
+The live median read **$0.000004000** against a true **$0.000004899** — 18% low,
+rising past 23% as PLS moved further from the boundary — because the two
+quantised pools that qualified on depth carried a majority of the weight. A
+price that is 18% low understates every collateral ratio by 18%: a vault at a
+genuine 134.7% reads as 110% and is liquidatable.
+
+Both price paths now carry the decimal scale **into the numerator, before the
+division** — `_spotMedian` reuses the depth figure it already computed, and
+`_tryTWAP` folds `10**(18 - decimals)` into its `mulDiv`. The helper that
+rescaled afterwards has been deleted rather than left available.
+
+Two things let this live through fourteen review rounds, and both are worth
+naming:
+
+- **Every oracle fixture used an 18-decimal stable.** `MockERC20(18)`, in all of
+  them, three with the variable literally named `stable18`. A bug that scales
+  both sides of a comparison equally is invisible to a uniform fixture.
+  `test/StableDecimals.t.sol` exists to close that, and leads with the
+  mixed-decimal case because production is mixed.
+- **The cross-check compared against the contract this one was ported from.**
+  It demanded agreement within 2% with a live oracle and got agreement *to the
+  wei* — on a ratio that cannot divide evenly. That exactness was the evidence,
+  and the test read it as reassurance. Exact agreement between a port and its
+  original is one implementation agreeing with itself.
+
+The fork suite now computes the weighted median independently and requires the
+oracle to return exactly it, and a second test requires Thaler to **disagree**
+with the reference oracle — so nobody later "fixes" this back to match the live
+value.
+
 ### The freshness cutoff is 15 minutes, and that number was measured
 
 A pool counts toward the median only if it holds at least $10,000 of

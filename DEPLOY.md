@@ -117,9 +117,24 @@ cannot be reversed.
 
 ## 3. Immediately before broadcast: check the founding price
 
-The constructor takes the spot median of its own block as `lastPrice`. Within
-the same hour as the broadcast, confirm the spot median is not diverging from
-the TWAP, and that enough pools qualify:
+The constructor takes the spot median of its own block as `lastPrice`. The
+check is a fork run, which computes the median independently and requires the
+oracle to return exactly it:
+
+```sh
+forge test --match-contract ForkPulseChain \
+  --fork-url https://pulsechain-rpc.publicnode.com -vv
+```
+
+`test_BootstrapPriceMatchesAnIndependentReadOfTheSameReserves` must pass and
+its two logged numbers must be identical.
+`test_WeDeliberatelyDisagreeWithTheQuantisedReferenceOracle` must **also** pass
+— Thaler is expected to disagree with the live oracle it was ported from,
+because that one truncates 6-decimal pools to whole multiples of `$0.000001`
+and currently reads ~23% low. Agreement there would mean the defect is back.
+
+Then confirm the spot median is not diverging from the TWAP, and that enough
+pools qualify:
 
 ```sh
 # Against the EXISTING deployed oracle if there is one, or by reading the

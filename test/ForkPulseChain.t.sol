@@ -68,7 +68,9 @@ contract ForkPulseChainTest is Test {
 
     function _deployAll() internal {
         thlr = new Thaler();
-        oracle = new ThalerOracle(PAIR_DAI_V1, PAIR_DAI_V2, PAIR_USDC_V1, PAIR_USDC_V2, PAIR_USDT_V1, WPLS, 5);
+        oracle = new ThalerOracle(
+            PAIR_DAI_V1, PAIR_DAI_V2, PAIR_USDC_V1, PAIR_USDC_V2, PAIR_USDT_V1, WPLS, 5
+        );
         vault = new ThalerVault(WPLS, address(thlr), address(oracle), DEBT_CEILING, DEBT_CEILING);
         sorted = new ThalerSortedVaults(address(vault));
         vault.setSortedVaults(address(sorted));
@@ -103,7 +105,7 @@ contract ForkPulseChainTest is Test {
         address[5] memory ps = [PAIR_DAI_V1, PAIR_DAI_V2, PAIR_USDC_V1, PAIR_USDC_V2, PAIR_USDT_V1];
 
         for (uint256 i; i < 5; i++) {
-            (, , uint40 ts, uint8 dec, bool wplsIs0) = _pairAt(i);
+            (,, uint40 ts, uint8 dec, bool wplsIs0) = _pairAt(i);
             bool trueWplsIs0 = IPair(ps[i]).token0() == WPLS;
             address stable = trueWplsIs0 ? IPair(ps[i]).token1() : IPair(ps[i]).token0();
             uint8 trueDec = IERC20Dec(stable).decimals();
@@ -127,18 +129,94 @@ contract ForkPulseChainTest is Test {
         assertTrue(sawToken0 && sawToken1, "the fixture gap this file exists to close");
     }
 
-    /// @dev The bootstrap price, derived from real reserves, cross-checked
-    ///      against an independent live oracle's own spot median. Two
-    ///      implementations reading the same pools must agree.
-    function test_BootstrapPriceAgreesWithAnIndependentLiveOracle() public view onlyFork {
+    /// @dev The bootstrap price against a read of the same reserves performed
+    ///      HERE, in the test, from scratch.
+    ///
+    ///      This test used to compare against REFERENCE_ORACLE and require
+    ///      agreement within 2%. It passed, and it was worthless: the two
+    ///      agreed TO THE WEI on a ratio that cannot divide evenly, because
+    ///      both truncated a 6-decimal pool's price to a single digit and
+    ///      scaled it back up. Thaler's oracle is a port of that contract, so
+    ///      "two implementations agree" was one implementation agreeing with
+    ///      itself. Exact agreement on a messy ratio is evidence of a shared
+    ///      bug, not of correctness.
+    ///
+    ///      So this computes the weighted median independently and demands the
+    ///      oracle return exactly it. A weighted median returns one of its
+    ///      inputs, so equality is the right assertion, not a tolerance.
+    function test_BootstrapPriceMatchesAnIndependentReadOfTheSameReserves() public view onlyFork {
+        uint256[5] memory px;
+        uint256[5] memory wt;
+        uint256 n;
+
+        for (uint256 i; i < 5; i++) {
+            (address pair,,, uint8 dec, bool wplsIs0) = _pairAt(i);
+            (uint112 r0, uint112 r1,) = IPair(pair).getReserves();
+            if (r0 == 0 || r1 == 0) continue;
+
+            uint256 stable = uint256(wplsIs0 ? r1 : r0) * (10 ** (18 - dec));
+            if (stable < oracle.MIN_RESERVE_USD()) continue;
+
+            // Scale first, divide second — the whole point.
+            px[n] = (stable * 1e18) / uint256(wplsIs0 ? r0 : r1);
+            wt[n] = stable;
+            n++;
+        }
+
+        assertGe(n, oracle.MIN_VALID_POOLS(), "not enough live pools to check against");
+
+        // Weighted median, computed here rather than borrowed from the oracle.
+        uint256 total;
+        for (uint256 i; i < n; i++) {
+            total += wt[i];
+        }
+        for (uint256 i; i < n; i++) {
+            for (uint256 j = i + 1; j < n; j++) {
+                if (px[j] < px[i]) {
+                    (px[i], px[j]) = (px[j], px[i]);
+                    (wt[i], wt[j]) = (wt[j], wt[i]);
+                }
+            }
+        }
+        uint256 run;
+        uint256 expected;
+        for (uint256 i; i < n; i++) {
+            run += wt[i];
+            if (run * 2 >= total) {
+                expected = px[i];
+                break;
+            }
+        }
+
+        console.log("independently computed:", expected);
+        console.log("thaler bootstrap      :", oracle.lastPrice());
+
+        assertGt(expected, 0, "the test itself derived no price");
+        assertEq(oracle.lastPrice(), expected, "the oracle must agree with an honest read");
+    }
+
+    /// @dev And it must now DISAGREE with the contract it was ported from,
+    ///      because that contract is the one that is wrong.
+    ///
+    ///      Keep this. Without it, someone comparing the two and finding an
+    ///      18% gap has every reason to "fix" Thaler back to the live value.
+    function test_WeDeliberatelyDisagreeWithTheQuantisedReferenceOracle() public view onlyFork {
         uint256 ours = oracle.lastPrice();
         uint256 theirs = ILiveReferenceOracle(REFERENCE_ORACLE).getSpotPrice();
 
-        console.log("thaler bootstrap     :", ours);
-        console.log("independent oracle   :", theirs);
+        console.log("thaler            :", ours);
+        console.log("reference (ported):", theirs);
 
         assertGt(ours, 0, "we derived no price at all from the real pools");
-        assertApproxEqRel(ours, theirs, 0.02e18, "two implementations, same pools, must agree within 2%");
+        assertEq(theirs % 1e12, 0, "the reference reports whole multiples of 1e-6 USD");
+
+        // While PLS sits off a 1e-6 boundary the two must differ, and ours must
+        // be the one carrying the remainder. If PLS ever lands exactly on a
+        // boundary they agree legitimately, so only assert when it does not.
+        if (ours % 1e12 != 0) {
+            assertTrue(ours != theirs, "matching a quantised oracle would mean we quantise too");
+            console.log("divergence (bps)  :", ((ours - theirs) * 10_000) / theirs);
+        }
     }
 
     /// @dev How many of the five actually clear MIN_RESERVE_USD right now. This
