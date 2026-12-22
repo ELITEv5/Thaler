@@ -127,11 +127,102 @@ contract LossPolicyTest is ThalerVaultTestBase {
         oracle.setPrice((PLS_PRICE * 60) / 100);
 
         uint256 debtBefore = vault.totalDebt();
+        uint256 aliceBefore = vault.debtOf(alice);
         vm.prank(bob);
         vault.redeem(100e18, 10, 10_000, address(0), address(0));
 
         assertLt(vault.totalDebt(), debtBefore, "redemption still works");
-        assertGt(vault.debtOf(alice), 0, "but an ineligible vault is not touched by it");
+        // EXACTLY unchanged, not merely still positive: a partial redemption
+        // against her vault would also leave her debt above zero.
+        assertEq(vault.debtOf(alice), aliceBefore, "an ineligible vault is untouched");
+    }
+
+    /// @dev REDEMPTION WHILE AN UNCOVERED LOSS IS OUTSTANDING, which is the
+    ///      case the policy is actually about and which the tests above do
+    ///      not reach — their fixtures record no bad debt at all.
+    ///
+    ///      The loss does not change how a redemption behaves. It changes how
+    ///      much there is left to redeem against, and the gap it opens between
+    ///      what exists and what can be redeemed is the shortfall that the
+    ///      remaining holders carry.
+    function test_RedemptionAfterAnUncoveredLossStillFollowsTheOrdinaryRules() public {
+        uint256 bad = _createBadDebt();
+        assertGt(bad, 0, "precondition: an uncovered loss is outstanding");
+
+        uint256 supplyBefore = thlr.totalSupply();
+        uint256 debtBefore = vault.totalDebt();
+        uint256 plsBefore = bob.balance;
+
+        uint256 amount = 200e18;
+        vm.prank(bob);
+        vault.redeem(amount, 10, 10_000, address(0), address(0));
+
+        // Ordinary rules throughout: burn one for one, cancel debt one for
+        // one, pay collateral at the protocol price less the fee.
+        assertEq(supplyBefore - thlr.totalSupply(), amount, "burns at face");
+        assertApproxEqAbs(debtBefore - vault.totalDebt(), amount, 1e12, "cancels at face");
+        assertGt(bob.balance, plsBefore, "and pays out collateral");
+
+        // The loss is untouched by any of it: no mechanism socialises it, so
+        // it sits exactly where it was.
+        assertEq(vault.badDebtAccumulated(), bad, "redeeming does not retire the loss");
+
+        // And the shortfall the remaining holders carry is still that loss.
+        assertApproxEqAbs(
+            thlr.totalSupply() - vault.totalDebt(),
+            bad,
+            1e6,
+            "supply still exceeds redeemable debt by the loss"
+        );
+    }
+
+    /// @dev The end state the policy describes: redemption exhausts the
+    ///      eligible debt and what is left over cannot be redeemed at any
+    ///      price.
+    ///
+    ///      Deliberately uses ONLY tokens that already exist. An earlier
+    ///      version funded the redeemer with `_fundInterest`, which mints from
+    ///      a fresh vault — recreating the very capacity the test was trying
+    ///      to exhaust, and leaving the redeemer with a zero balance so the
+    ///      final assertion was skipped entirely.
+    function test_OnceEligibleDebtIsGoneTheRemainderCannotRedeem() public {
+        uint256 bad = _createBadDebt();
+        assertGt(bad, 0, "precondition: an uncovered loss exists");
+
+        // Tokens that already exist, held across BOTH parties — only
+        // collectively do they exceed the debt, and only by the loss.
+        assertGt(
+            thlr.totalSupply(), vault.totalDebt(), "precondition: more tokens than redeemable debt"
+        );
+
+        // Alice first: her vault was wiped, so she is a pure holder now.
+        uint256 take = thlr.balanceOf(alice);
+        if (take > vault.totalDebt()) take = vault.totalDebt();
+        vm.prank(alice);
+        vault.redeem(take, 200, 10_000, address(0), address(0));
+
+        // Then Bob, for everything still redeemable.
+        take = thlr.balanceOf(bob);
+        uint256 outstanding = vault.totalDebt();
+        if (take > outstanding) take = outstanding;
+        vm.prank(bob);
+        vault.redeem(take, 200, 10_000, address(0), address(0));
+
+        assertApproxEqAbs(vault.totalDebt(), 0, 1e13, "eligible debt is exhausted");
+
+        // Tokens remain that no debt stands behind: the loss, never allocated
+        // to anyone, now held by whoever did not redeem in time.
+        uint256 stranded = thlr.totalSupply();
+        assertGt(stranded, 0, "tokens still exist");
+        assertApproxEqAbs(stranded, bad, 1e13, "and what is left is exactly the loss");
+
+        // Which cannot be redeemed, at any price.
+        address holder = thlr.balanceOf(bob) > 0 ? bob : alice;
+        uint256 left = thlr.balanceOf(holder);
+        assertGt(left, 0, "somebody is still holding");
+        vm.prank(holder);
+        vm.expectRevert();
+        vault.redeem(left, 200, 10_000, address(0), address(0));
     }
 
     /// @dev A partial liquidation at a price that leaves the collateral worth

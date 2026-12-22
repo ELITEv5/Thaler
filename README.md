@@ -152,18 +152,27 @@ Two qualifications on that, both real:
   superseded or recovers before it is ever reached. The equivalence is a
   property of the staircase, not of the whole oracle.
 
-**But `poke()` is the backstop, not the primary mechanism.** Minting,
-withdrawing collateral and BOTH liquidation paths advance the oracle as a side
-effect: `getPriceWithTimestamp()` is vault-only and non-view, so a liquidator
-never has to poke first — their own transaction walks the staircase down to
-their target. That path is also gated at `MIN_TWAP_INTERVAL`, **60 seconds**,
-rather than the 30 minutes `poke()` must wait, so activity keeps the oracle
-within a minute of step maturation while poking alone can be half an hour
-behind. Nobody can rush the staircase either way: steps mature on their own
-clock, and a single call applies up to twelve of them.
+**`poke()` is a backstop, and activity usually makes it unnecessary — but
+only usually.** `getPriceWithTimestamp()` is vault-only and non-view, so
+minting, withdrawing collateral and the TWAP branch of liquidation can advance
+the oracle as a side effect, on a 60-second gate rather than the 30 minutes
+`poke()` must wait. Three caveats, all of which matter:
 
-So the people most motivated to act are exactly the ones who advance the
-price, and `poke()` exists for stretches of genuinely zero activity. A front end should show the price age and make `poke()` a one-click action
+- **A reverted operation preserves no update.** The oracle advance is part of
+  the transaction, so a liquidation that reverts leaves the price exactly where
+  it was.
+- **Spot-mode liquidations bypass the refresh entirely.** When the
+  spot-divergence arm is armed, `_liquidationPrice()` takes a `view` branch and
+  returns before ever reaching `getPriceWithTimestamp()`. That is precisely the
+  stressed condition in which you would most want the oracle advanced.
+- **The 60-second gate permits an update; it does not schedule one.** Nothing
+  guarantees anybody transacts.
+
+So the honest statement is that successful vault operations *can* advance the
+oracle on eligible paths, and permissionless `poke()` remains available when
+other activity does not. Steps mature on their own clock regardless, and a
+single call applies up to twelve of them, so nobody can rush the staircase
+either way. A front end should show the price age and make `poke()` a one-click action
 whenever it gets large.
 
 If you build a front end, put `poke()` in it and show the price age next to it.
@@ -296,8 +305,10 @@ to depositors, as fees they would otherwise have been paid.
 ### The policy for a loss beyond the reserve
 
 Stated precisely, because it is the part a holder most needs to understand and
-the part most easily glossed. All three answers are measured by
-`test/LossPolicy.t.sol`, not asserted.
+the part most easily glossed. Each answer below is exercised by
+`test/LossPolicy.t.sol` — including redemption while an uncovered loss is
+outstanding — though no test suite can establish how this behaves at scale
+under real stress.
 
 **Whose claims stay enforceable?** All of them. Nothing is cancelled, nothing
 is written down, and no balance is touched. Borrowers keep full claim on their
@@ -329,10 +340,12 @@ Neither is profitable. Nobody is obliged.
 
 That is a weaker answer than redistribution, and deliberately so —
 redistribution can cascade, turning one insolvency into several — but it should
-be read as what it is: **the loss is not allocated, it is raced for.** The debt ceiling bounds how much can be
-borrowed at any one time, and so how large a single loss event can be — but not
-the cumulative total of losses over the protocol's life, since debt repaid and
-re-borrowed passes through the same ceiling again. That is a deliberate choice
+be read as what it is: **the loss is not allocated, it is raced for.** The debt ceiling is a **borrowing
+admission limit**, and nothing more. It is checked in exactly one place — when
+new debt is minted — so it bounds neither the cumulative total of losses over
+the protocol's life (debt repaid and re-borrowed passes the same check again)
+nor even the outstanding total at a given moment, because accrued interest
+grows existing debt without any ceiling check at all. That is a deliberate choice
 (redistribution can cascade, turning one insolvency into several) but it is a
 weaker answer, and it remains the largest open question in the design.
 
