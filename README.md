@@ -345,7 +345,18 @@ admission limit**, and nothing more. It is checked in exactly one place — when
 new debt is minted — so it bounds neither the cumulative total of losses over
 the protocol's life (debt repaid and re-borrowed passes the same check again)
 nor even the outstanding total at a given moment, because accrued interest
-grows existing debt without any ceiling check at all. That is a deliberate choice
+grows existing debt without any ceiling check at all.
+
+**And it is emphatically not a cap on what is at risk.** Collateral deposits
+are not capped by it: `depositPLS` and `depositWPLS` check only
+`MIN_ACTION_AMOUNT`, so any amount of PLS can be deposited against a vault
+whatever the ceiling says, and vaults may be over-collateralised far beyond
+150%. Stability Pool deposits are not capped either. What is exposed to a
+failure of this protocol is **the collateral and the deposits people actually
+put in**, which is unbounded by any parameter here and not knowable in advance.
+A low debt ceiling limits how much THLR can be created; it does not limit how
+much value can be lost. Anyone reasoning about launch risk from the ceiling
+figure is reasoning about the wrong number. That is a deliberate choice
 (redistribution can cascade, turning one insolvency into several) but it is a
 weaker answer, and it remains the largest open question in the design.
 
@@ -510,6 +521,9 @@ For **one year** after deployment the deploying key may raise the debt ceiling,
 up to a permanent hard maximum fixed at construction, each raise behind a
 seven-day timelock. It loses that power when the window closes, whether or not
 anyone acts, and can surrender it early with `sealDebtCeiling()` on the vault.
+Note that **both directions end together**: `lowerDebtCeiling()` is gated on
+the same `ceilingFrozen()` check, so once the window shuts or the ceiling is
+sealed, the figure is fixed and cannot be reduced either.
 (`seal()` is a different thing: it lives on the token and the oracle, and fixes
 their vault pointer.)
 

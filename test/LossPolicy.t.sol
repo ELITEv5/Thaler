@@ -220,8 +220,9 @@ contract LossPolicyTest is ThalerVaultTestBase {
         address holder = thlr.balanceOf(bob) > 0 ? bob : alice;
         uint256 left = thlr.balanceOf(holder);
         assertGt(left, 0, "somebody is still holding");
+        // The SPECIFIC revert, so an unrelated failure cannot satisfy this.
         vm.prank(holder);
-        vm.expectRevert();
+        vm.expectRevert(ThalerVault.NothingRedeemed.selector);
         vault.redeem(left, 200, 10_000, address(0), address(0));
     }
 
