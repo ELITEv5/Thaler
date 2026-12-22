@@ -73,14 +73,14 @@ contract DeployThaler is Script {
     /// Where the hard ceiling STARTS. Deliberately small: the first weeks are a
     /// test with real money, not a launch, and this is the one number that
     /// decides how much can be lost while that is true. Raise it deliberately,
-    /// with production data, inside the 90-day window.
+    /// with production data, inside the ceiling window.
     uint256 constant INITIAL_DEBT_CEILING = 50_000e18;
 
     /// The PERMANENT bound on how far that ceiling can ever be raised. Nothing
     /// reaches past this — not the deployer, not a timelock, not a stolen key.
     /// Set high enough that the oracle's depth-derived cap, which tracks real
     /// liquidity, is the long-run constraint rather than this.
-    uint256 constant MAX_DEBT_CEILING = 10_000_000e18;
+    uint256 constant MAX_DEBT_CEILING = 100_000_000e18;
 
     /// @notice Multiples of observed pool depth permitted as debt. NOT a growth
     ///         limit: `maxSafeDebt()` multiplies this by the live rolling

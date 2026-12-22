@@ -254,7 +254,29 @@ contract ThalerVault is ReentrancyGuard {
 
     /// @notice How long the deployer may adjust `debtCeiling` for. Expires on
     ///         its own; no action is needed to end it.
-    uint256 public constant CEILING_WINDOW = 90 days;
+    /// @notice How long the deployer may raise the debt ceiling for.
+    /// @dev    A YEAR, NOT A QUARTER, AND THE ASYMMETRY IS THE REASON.
+    ///         Whatever `debtCeiling` holds when this expires is frozen for
+    ///         ever — `ceilingFrozen()` admits no raise and no lowering after
+    ///         it, and the token's vault pointer is permanent from the first
+    ///         mint, so outgrowing that number later means a new token, split
+    ///         liquidity and a reset of every holder's trust.
+    ///
+    ///         A ninety-day window therefore does not make the protocol safer;
+    ///         it forces the permanent decision to be made after three months
+    ///         of operation, which is not long enough to learn whether a CDP
+    ///         protocol works. A year gives that decision real evidence.
+    ///
+    ///         It costs nothing in flexibility because the power can be
+    ///         surrendered at any moment with `sealDebtCeiling()`: a long
+    ///         window can always become a short one, and a short one can never
+    ///         become long. What it does cost is that users must tolerate the
+    ///         deployer holding the raise power for longer — bounded by the
+    ///         fact that raising is NOT a minting power (it only permits more
+    ///         borrowing against collateral at 150%), that every raise is
+    ///         visible for seven days before it can land, and that lowering
+    ///         stays available the whole time.
+    uint256 public constant CEILING_WINDOW = 365 days;
     /// @notice A RAISE waits this long after being proposed, so the change is
     ///         visible on chain before it can take effect.
     uint256 public constant CEILING_RAISE_DELAY = 7 days;
@@ -617,7 +639,7 @@ contract ThalerVault is ReentrancyGuard {
     /// @notice Debt per share, 1e18-scaled. A PURE FUNCTION OF TIME: it depends
     ///         on nothing anyone can influence, carries no path dependence, and
     ///         needs no storage write to stay current. Simple rather than
-    ///         compound interest, which over any realistic horizon at 0.5% is a
+    ///         compound interest, which over any realistic horizon at 1% is a
     ///         difference of basis points and buys exactness in return.
     function debtIndex() public view returns (uint256) {
         unchecked {

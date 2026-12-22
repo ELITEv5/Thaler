@@ -38,6 +38,38 @@ contract DebtCeilingTest is ThalerVaultTestBase {
 
     // ── The bounds ───────────────────────────────────────────────────────────
 
+    /// @dev PINS THE WINDOW, because every other test here reads
+    ///      `CEILING_WINDOW()` and so would pass at any value — a day, a
+    ///      century. The length is a deliberate and permanent choice and
+    ///      deserves an assertion of its own.
+    ///
+    ///      A year rather than a quarter: whatever `debtCeiling` holds when
+    ///      this expires is frozen for ever, and the token's vault pointer is
+    ///      permanent from the first mint, so outgrowing that number means a
+    ///      new token. A short window does not make that safer, it only forces
+    ///      the permanent decision onto three months of evidence.
+    function test_TheCeilingWindowIsOneYear() public view {
+        assertEq(vault.CEILING_WINDOW(), 365 days, "the window is one year");
+    }
+
+    /// And the long window costs nothing, because it can be ended at any
+    /// moment. A long window can become a short one; a short one can never
+    /// become long. That asymmetry is the whole argument for the year.
+    function test_ALongWindowCanBeEndedImmediately() public {
+        assertFalse(vault.ceilingFrozen(), "precondition: open");
+
+        // This contract IS the deployer here, so no prank is needed — and a
+        // prank would be consumed by the `expectRevert` cheatcode below
+        // before it ever reached the call it was meant for.
+        vault.sealDebtCeiling();
+
+        assertTrue(vault.ceilingFrozen(), "sealing ends it at once");
+
+        uint256 higher = vault.debtCeiling() + 1e18;
+        vm.expectRevert(ThalerVault.CeilingFrozen.selector);
+        vault.proposeDebtCeilingRaise(higher);
+    }
+
     function test_TheHardMaximumCannotBeExceeded() public {
         // The getter MUST be hoisted into a local. Left inline in the argument
         // list it executes BEFORE `proposeDebtCeilingRaise` and consumes the
@@ -211,6 +243,8 @@ contract DebtCeilingTest is ThalerVaultTestBase {
         _warp(vault.CEILING_RAISE_DELAY());
         vault.executeDebtCeilingRaise();
 
-        assertEq(vault.effectiveDebtCeiling(), 1_000e18, "raising the hard ceiling overrode real depth");
+        assertEq(
+            vault.effectiveDebtCeiling(), 1_000e18, "raising the hard ceiling overrode real depth"
+        );
     }
 }

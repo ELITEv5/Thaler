@@ -282,9 +282,43 @@ it in `badDebtAccumulated` and stops pretending the position exists. From there:
 
 Liquity's answer is to redistribute the shortfall across remaining borrowers,
 and Liquid Loans does the same on this chain. Thaler assigns *covered* losses
-to depositors, as fees they would otherwise have been paid. What it has no
-answer for is a loss **beyond** the reserve: that one is assigned to nobody and
-is diluted across every THLR holder as a reduction in backing per token. That is a deliberate choice
+to depositors, as fees they would otherwise have been paid.
+
+### The policy for a loss beyond the reserve
+
+Stated precisely, because it is the part a holder most needs to understand and
+the part most easily glossed. All three answers are measured by
+`test/LossPolicy.t.sol`, not asserted.
+
+**Whose claims stay enforceable?** All of them. Nothing is cancelled, nothing
+is written down, and no balance is touched. Borrowers keep full claim on their
+own collateral: repayment and `closeVault()` work exactly as before, and a loss
+in somebody else's position cannot trap a solvent borrower. Stability Pool
+depositors are unaffected. What changes is not who may claim, but how much
+there is to claim against.
+
+**How do repayment and redemption behave?** Repayment is unchanged. Redemption
+is unchanged *mechanically* — it still pays face value from the riskiest vaults
+— but recording bad debt deletes the debt while leaving the tokens, so total
+supply exceeds total redeemable debt by exactly the loss. **Redemption is
+therefore first-come-first-served.** Everyone can redeem at par until the debt
+runs out; whoever is still holding at that point has nothing to redeem against,
+at any price. There is no queue, no pro-rata haircut, and no priority: it is
+settled by who acts first.
+
+**What backing can a holder expect?** Below par, by the loss, until somebody
+retires it. Individual positions stay over-collateralised against their own
+debt — that is enforced per vault — but the system's supply no longer has debt
+behind all of it. `settleDebt` and `clearBadDebt` let anyone retire the
+shortfall voluntarily, and `lossReserve` does so automatically as it accrues.
+Neither is profitable. Nobody is obliged.
+
+That is a weaker answer than redistribution, and deliberately so —
+redistribution can cascade, turning one insolvency into several — but it should
+be read as what it is: **the loss is not allocated, it is raced for.** The only
+thing bounding its absolute size is the debt ceiling, which is why the
+permanent hard maximum fixed at deployment is the most consequential number in
+the system. That is a deliberate choice
 (redistribution can cascade, turning one insolvency into several) but it is a
 weaker answer, and it remains the largest open question in the design.
 
@@ -445,11 +479,32 @@ this implementation — it is not an argument that no other design would fit.
 
 ### The deployer key, and what it cannot do
 
-For 90 days after deployment the deploying key may raise the debt ceiling, up to
-a permanent hard maximum fixed at construction. It loses that power when the
-window closes, whether or not anyone acts, and can surrender it early with
-`sealDebtCeiling()` on the vault. (`seal()` is a different thing: it lives on
-the token and the oracle, and fixes their vault pointer.)
+For **one year** after deployment the deploying key may raise the debt ceiling,
+up to a permanent hard maximum fixed at construction, each raise behind a
+seven-day timelock. It loses that power when the window closes, whether or not
+anyone acts, and can surrender it early with `sealDebtCeiling()` on the vault.
+(`seal()` is a different thing: it lives on the token and the oracle, and fixes
+their vault pointer.)
+
+**Why a year rather than a quarter.** Whatever `debtCeiling` holds when the
+window shuts is frozen for ever — no raise, no lowering — and the token's vault
+pointer is permanent from the first mint, so outgrowing that number later means
+a new token, split liquidity, and every holder's trust reset. A short window
+does not make that safer; it only forces the permanent decision to be taken on
+three months of evidence. A long window costs nothing in flexibility, because
+`sealDebtCeiling()` can end it at any moment: a long window can always become a
+short one, and a short one can never become long.
+
+What it does cost is that users must tolerate the deployer holding the raise
+power for longer. That cost is bounded, and the bounds are worth stating:
+raising the ceiling is **not** a minting power — it only permits more borrowing
+against collateral at 150% — every raise is visible for seven days before it
+can land, lowering stays available throughout, and the oracle's own
+depth-derived cap still binds independently of any of it.
+
+The **bootstrap window** governing the token's and oracle's vault pointer is a
+separate 90 days and is deliberately left short, because repointing a price
+feed is a sharper power than widening a limit.
 
 Repointing the vault is narrower than that window suggests, and deliberately so:
 
@@ -465,7 +520,7 @@ Repointing the vault is narrower than that window suggests, and deliberately so:
 
 The practical consequence: **once the first THLR exists, the vault that controls
 it cannot be replaced.** Judge the vault before anyone borrows, not during the
-90 days.
+bootstrap window.
 
 It is **never** an admin key over supply. It cannot mint, cannot burn, cannot
 pause, cannot blacklist and cannot touch anybody's position. Unlimited minting by
