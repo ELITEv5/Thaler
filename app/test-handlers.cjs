@@ -130,8 +130,24 @@ const ethereum={ // minimal injected-wallet mock, already on PulseChain
 global.window={ethers, ethereum, location:{reload(){}}};
 global.document=document; global.console=console;
 global.setInterval=()=>0;
-global.setTimeout=(f)=>{ Promise.resolve().then(()=>{ try{ f&&f(); }catch(e){ console.error(e); } }); return 0; };
-global.clearTimeout=()=>{};
+/* ── a controllable clock, because the page debounces ──────────────────
+   The first version ran every setTimeout as a microtask and made
+   clearTimeout a no-op. That exercises DEFERRED EXECUTION and nothing
+   else -- not the debounce interval, and not that a superseded request is
+   cancelled, which is exactly where the stale-response bug lived. Timers
+   are now queued with their delay and fired in scheduled order, and
+   clearTimeout really removes one, so both are testable without a wall
+   clock. */
+let timerSeq=0; const TIMERS=new Map();
+global.setTimeout=(f,ms)=>{ const id=++timerSeq; TIMERS.set(id,{f,ms:Number(ms)||0,seq:id}); return id; };
+global.clearTimeout=(id)=>{ TIMERS.delete(id); };
+const pendingTimers=()=>TIMERS.size;
+const timerDelays=()=>[...TIMERS.values()].map(t=>t.ms);
+const flushTimers=()=>{
+  const due=[...TIMERS.values()].sort((a,b)=>a.ms-b.ms||a.seq-b.seq);
+  TIMERS.clear();
+  for(const t of due){ try{ t.f(); }catch(e){ console.error(e); } }
+};
 global.E=ethers;
 
 /* ── load the page's real script ──────────────────────────────────── */
@@ -148,13 +164,14 @@ const COL    = 2000000n*U;
 const PRICE  = 4994865772547n;
 const MINDEBT= 5n*U;
 const ZERO="0x"+"0".repeat(40);
-const K={ fee:50n, debt:DEBT, cap:null, can:false, ratio:151n,
+let RD_GATE=null;
+const K={ fee:50n, debt:DEBT, cap:null, can:false, ratio:151n, peek:PRICE, target:0n,
           who:"0x2222222222222222222222222222222222222222",
           prev:"0x3333333333333333333333333333333333333333",
           next:"0x4444444444444444444444444444444444444444" };
 
 STATE={ __me:"0x1111111111111111111111111111111111111111", __native:3000000n*U,
-  pokeStatus:()=>[PRICE,0n,60n,false,100n,0n,0n,true],
+  pokeStatus:()=>[PRICE,K.target,60n,false,100n,0n,0n,true],
   totalSupply:()=>DEBT, totalDebt:()=>DEBT, totalCollateral:()=>COL,
   effectiveDebtCeiling:()=>50000n*U, isUXSafe:()=>true, borrowerCount:()=>1n,
   totalStabilityDeposits:()=>0n,
@@ -172,20 +189,26 @@ STATE={ __me:"0x1111111111111111111111111111111111111111", __native:3000000n*U,
   // vault and draws all of it, while asking for a wei less is a partial and
   // gets trimmed back to leave MIN_DEBT. A mock that just clamped would have
   // agreed with a clamping preview and proved nothing.
+  peekPriceView:()=>[K.peek,0n],
   redemptionPlan:(amt)=>{
     const debt=K.debt;
     let cancel = amt<debt ? amt : debt;
     if(cancel<debt && debt-cancel<MINDEBT) cancel = debt>MINDEBT ? debt-MINDEBT : 0n;
     if(K.cap!==null && cancel>K.cap) cancel=K.cap;
-    return [cancel, cancel>0n&&cancel<debt?K.who:ZERO, K.prev, K.next, 7n];
+    const out=[cancel, cancel>0n&&cancel<debt?K.who:ZERO, K.prev, K.next, 7n];
+    // When gated, the reply is held until the test releases it -- so two
+    // quotes can be made to land in the wrong order on purpose.
+    if(RD_GATE) return new Promise(res=>RD_GATE.push(()=>res(out)));
+    return out;
   } };
 
 try{ vm.runInContext(script, ctx); }
 catch(e){ console.error("FAIL: page script threw on load:", e.message); process.exit(1); }
 
 const $=s=>document.querySelector(s);
-const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
+const drain=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   Promise.resolve().then(p); }; p(); });
+const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
 
 (async()=>{
  await tick();
@@ -459,8 +482,12 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   const rd=CALLS.find(c=>c.m==="redeem"&&c.phase==="sim");
   T("redeem() was called", !!rd);
   if(rd){
-   T("it carries the TRIMMED figure, not the typed one", rd.args[0]===TRIM,
-     `sent=${formatUnits(rd.args[0],18)} trimmed=${formatUnits(TRIM,18)} typed=3`);
+   // The AUTHORISED amount is what goes on chain. redeem() burns
+   // `thlrAmount - remaining`, so a larger figure is a limit, never an
+   // overpayment -- and sending the quote instead is what lets a grown debt
+   // turn a full redemption into a trimmed partial.
+   T("it carries the AUTHORISED amount, not the quoted fill", rd.args[0]===3n*U,
+     `sent=${formatUnits(rd.args[0],18)} quote=${formatUnits(TRIM,18)} authorised=3`);
    T("maxFeeBps is the quote itself", rd.args[2]===K.fee, `maxFeeBps=${rd.args[2]}`);
    T("the planner's hints are passed through, not zero",
      rd.args[3]===K.prev&&rd.args[4]===K.next, `prev=${rd.args[3]} next=${rd.args[4]}`);
@@ -472,8 +499,8 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   $("#i-redeem").value=formatUnits(K.debt,18);
   if($("#i-redeem").oninput) $("#i-redeem").oninput();
   await tick();
-  T("asking for the WHOLE debt is not reported as capped",
-    !/can only draw/.test($("#rd-out").innerHTML||""),
+  T("asking for the WHOLE debt is not reported as short",
+    !/Why less/.test($("#rd-out").innerHTML||""),
     `box="${($("#rd-out").textContent||"").replace(/\s+/g," ").slice(0,90)}"`);
   CALLS.length=0;
   if($("#rd-go").onclick) await $("#rd-go").onclick();
@@ -482,6 +509,31 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   T("and it draws MORE than the trimmed partial would",
     !!rdFull && rdFull.args[0]===K.debt && rdFull.args[0]>TRIM,
     rdFull?`sent=${formatUnits(rdFull.args[0],18)} vs trimmed ${formatUnits(TRIM,18)}`:"no call");
+
+  // THE STALE-QUOTE TRAP. Authorise 10 while the planner finds the whole
+  // 6.00005 debt -- a full redemption that closes the vault. Interest then
+  // grows the debt before the block lands. Sending the QUOTE would make
+  // 6.00005 a partial, and the MIN_DEBT rule trims a partial back to about
+  // 1. Sending what the user authorised still closes it.
+  STATE.balanceOf=()=>20n*U;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  $("#i-redeem").value="10";
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  await tick();
+  const quoted=K.debt;
+  K.debt=K.debt+1000000000000n;          // interest, between quote and block
+  CALLS.length=0;
+  if($("#rd-go").onclick) await $("#rd-go").onclick();
+  await tick();
+  const rdStale=CALLS.find(c=>c.m==="redeem"&&c.phase==="sim");
+  T("a quote that went stale does not shrink the amount sent",
+    !!rdStale && rdStale.args[0]===10n*U,
+    rdStale?`sent=${formatUnits(rdStale.args[0],18)} authorised=10`:"no call");
+  T("and sending the stale quote instead WOULD have been trimmed to a partial",
+    quoted<K.debt && (K.debt-quoted)<MINDEBT && K.debt>MINDEBT,
+    `quote=${formatUnits(quoted,18)} debt now=${formatUnits(K.debt,18)} -> would fill ${formatUnits(K.debt-MINDEBT,18)}`);
+  K.debt=6000053957229934116n; STATE.balanceOf=()=>10n*U;
 
   // Nothing drawable -> nothing sent at all.
   K.cap=0n;
@@ -497,6 +549,79 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
     !CALLS.some(c=>c.m==="redeem"), `calls=${CALLS.map(c=>c.m).join(",")}`);
   T("and it says why", /Nothing can be redeemed/.test($("#rd-msg").innerHTML||""));
   K.cap=null; K.debt=DEBT; STATE.vaultInfo=()=>[COL,DEBT,200n,0n,0n,0n,true];
+ }
+
+ console.log("\nREDEMPTION IS PRICED AT THE MINT PRICE, NOT THE CONSERVATIVE ONE");
+ {
+  // redeem() prices at _safeMintPrice(). _conservativePrice() floors that
+  // with pendingTarget and governs borrowing, NOT redemption. Quoting a
+  // redemption at the lower number divides by less and overstates the PLS.
+  K.peek=PRICE; K.target=PRICE*8n/10n; K.debt=6000053957229934116n; K.cap=null;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  $("#i-redeem").value="3";
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  await tick();
+  const got=K.debt-MINDEBT;
+  const payAt=px=>{ const d=(got*U)/px; return d-(d*K.fee)/10000n; };
+  const shown=/You receive, about<\/span><span class="v">([\d,]+(?:\.\d+)?) PLS/
+    .exec($("#rd-out").innerHTML||"");
+  const n=shown?Number(shown[1].replace(/,/g,"")):null;
+  const right=Number(formatUnits(payAt(K.peek),18));
+  const wrong=Number(formatUnits(payAt(K.target),18));
+  T("a payout figure is shown", n!==null, shown?shown[1]:$("#rd-out").innerHTML.slice(0,80));
+  T("priced at the mint price", n!==null && Math.abs(n-right)<2, `shown=${n} mint=${right.toFixed(0)}`);
+  T("NOT at the conservative price", n!==null && Math.abs(n-wrong)>2,
+    `conservative would be ${wrong.toFixed(0)} (+${((wrong/right-1)*100).toFixed(0)}%)`);
+  K.target=0n;
+ }
+
+ console.log("\nTHE DEBOUNCE REALLY DEBOUNCES, AND REALLY CANCELS");
+ {
+  K.peek=PRICE; K.target=0n;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  $("#i-redeem").value="3";
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  T("a keystroke schedules exactly one quote", pendingTimers()===1, `pending=${pendingTimers()}`);
+  T("and it waits, rather than firing at once", timerDelays()[0]>=100, `delay=${timerDelays()[0]}ms`);
+  $("#i-redeem").value="5";
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  T("a second keystroke CANCELS the first rather than stacking",
+    pendingTimers()===1, `pending=${pendingTimers()}`);
+  CALLS.length=0;
+  await tick();
+  const plans=CALLS.filter(c=>c.m==="redemptionPlan");
+  T("only the latest value is ever quoted",
+    plans.length===1 && plans[0].args[0]===5n*U,
+    `quotes=${plans.map(c=>formatUnits(c.args[0],18)).join(",")}`);
+ }
+
+ console.log("\nA STALE REPLY MUST NOT STRAND THE PREVIEW");
+ {
+  // Cancelling a timer does not cancel a request already in flight. Hold two
+  // open and release them in the WRONG order: without a sequence guard the
+  // older reply overwrites the newer, the box sees asked !== typed, and it
+  // sits on "working out" with nothing left to re-render it.
+  RD_GATE=[];
+  $("#i-redeem").value="3";
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  await tick();
+  $("#i-redeem").value="5";
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  await tick();
+  T("two quotes are genuinely in flight", RD_GATE.length===2, `inflight=${RD_GATE.length}`);
+  if(RD_GATE.length===2){
+   RD_GATE[1](); await drain();          // the NEWER one answers first
+   RD_GATE[0](); await drain();          // the older one answers last
+  }
+  const html=$("#rd-out").innerHTML||"";
+  T("the stale reply is discarded, not rendered",
+    !/Working out/.test(html), `box="${html.replace(/<[^>]*>/g," ").replace(/\s+/g," ").slice(0,70)}"`);
+  T("and the figure still describes what is typed",
+    /You authorise up to<\/span><span class="num">5\.00 THLR/.test(html),
+    `box="${html.replace(/<[^>]*>/g," ").replace(/\s+/g," ").slice(0,90)}"`);
+  RD_GATE=null;
  }
 
  console.log("\nLIQUIDATE -- refuses the cases the contract would refuse");
@@ -543,7 +668,14 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
 
  console.log("\nREDEEM MAX -- bounded by BOTH your balance and the walk");
  {
-  K.can=false; K.cap=3n*U; STATE.balanceOf=()=>7n*U;
+  // The cap row asks the planner for the whole system debt, so the mock's
+  // totalDebt has to BE that debt or the clamp under test never binds and
+  // both assertions below pass on the trim instead -- true, but not what
+  // they claim to check. An upper bound (<=) would pass vacuously too, so
+  // these assert the exact figure.
+  K.can=false; K.debt=6000053957229934116n;
+  STATE.totalDebt=()=>K.debt;
+  K.cap=3n*U; STATE.balanceOf=()=>7n*U;
   if($("#connect").onclick) await $("#connect").onclick();
   await tick();
   const rmax=document.querySelectorAll("[data-max]").find(b=>b.dataset.max==="redeem");
@@ -551,8 +683,8 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   if(rmax&&rmax.onclick) rmax.onclick();
   await tick();
   T("Max takes the walk cap when it is the smaller",
-    parseUnits($("#i-redeem").value,18)<=3n*U,
-    `box="${$("#i-redeem").value}" cap=3 balance=7`);
+    parseUnits($("#i-redeem").value,18)===3n*U,
+    `box="${$("#i-redeem").value}" cap=3 balance=7 -> want exactly 3`);
 
   K.cap=9n*U; STATE.balanceOf=()=>2n*U;
   if($("#connect").onclick) await $("#connect").onclick();
@@ -560,8 +692,9 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   if(rmax&&rmax.onclick) rmax.onclick();
   await tick();
   T("Max takes the balance when THAT is the smaller",
-    parseUnits($("#i-redeem").value,18)<=2n*U,
-    `box="${$("#i-redeem").value}" cap=9 balance=2`);
+    parseUnits($("#i-redeem").value,18)===2n*U,
+    `box="${$("#i-redeem").value}" cap=9 balance=2 -> want exactly 2`);
+  STATE.totalDebt=()=>DEBT;
  }
 
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));

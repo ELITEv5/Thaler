@@ -128,6 +128,25 @@ it was written to find. It also greps the shipped handlers for the specific
 guards below, which is how the debt-free-close fix was caught having been
 applied to the preview but not to the handler.
 
+### Cancelling a timer does not cancel a request
+
+Debouncing introduced a race the first harness could not see. `clearTimeout`
+stops a pending timer; it does nothing to a request already in flight. Type,
+wait for the quote to start, type again: two `redemptionPlan` calls are open,
+and if the older one answers last it overwrites the newer. The box then sees
+`asked !== typed`, falls back to "working out what this would draw", and sits
+there — nothing is left to re-render it. `quoteRedeem` now carries a sequence
+number and discards any reply that has been superseded.
+
+The harness missed this because its first version of "real timers" ran every
+`setTimeout` as a microtask and made `clearTimeout` a no-op. That tests
+deferred execution and nothing else: not the 350ms interval, and not
+cancellation — which is precisely where the bug was. It now queues timers with
+their delays, fires them in scheduled order, and really removes a cancelled
+one, so the debounce and the cancellation are both asserted. The planner mock
+can also be held open, so two replies can be made to land in the wrong order on
+purpose.
+
 ## The money formatter was dropping pennies
 
 `fUSD` stripped trailing zeros, which is right for a nine-decimal price —
@@ -285,6 +304,40 @@ the same transaction.
 of a redemption relative to supply, so if somebody redeems ahead of you the
 call reverts rather than quietly charging more; it decays over time, and a
 lower fee passes the check fine.
+
+### A fourth price, and redemption uses it
+
+The page already tracked three prices. Redemption needs a fourth distinction,
+and the first version got it wrong. `redeem()` prices at `_safeMintPrice()`.
+`_conservativePrice()` — which is `_safeMintPrice()` floored by any pending
+target — governs borrowing and withdrawal, **not** redemption. The preview was
+quoting at the conservative one, and because the payout is `drawn = got / price`,
+a smaller divisor buys more: with a target 20% below the committed price the box
+overstated the PLS by **25%**, showing 249,019 where the chain pays 199,215.
+
+The bug was latent rather than visible, because `pendingTarget` is zero most of
+the time and the two numbers then agree. It would have appeared exactly when the
+oracle was stepping down — which is when somebody is most likely to be redeeming.
+`ThalerLens.redemptionPlan` uses `_priceView()` for the same reason, so the page
+now stores `S.mintPrice` alongside `S.price` and keeps them apart.
+
+### The amount you enter is a limit, not a promise
+
+The first version sent the planner's quoted fill, reasoning that the allowance,
+the fee quote and the amount should all describe one transaction. That is wrong,
+and the way it fails is quiet.
+
+Authorise 10 THLR against a vault holding 6 of debt. The planner says 6 — the
+whole debt, so the vault closes. The page sends exactly 6. Interest then accrues
+before the block lands and the debt becomes 6.0000001. Now 6 is a **partial**,
+and the `MIN_DEBT` rule trims a partial back to leave 5, so the fill collapses
+from 6 THLR to about 1. The fee ceiling does not catch this; nothing does.
+
+`redeem()` burns `thlrAmount - remaining`, so a larger figure is a **limit**, not
+an overpayment. The page now sends what the user authorised and uses the planner
+only for the preview and the hints — and the hints are safe to send stale, because
+the sorted list treats a hint as *"an optimisation, never a trusted input"* and
+discards one that no longer refers to a member.
 
 ### Liquidation refuses what the contract would refuse
 

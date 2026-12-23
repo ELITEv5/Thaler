@@ -282,7 +282,7 @@ footer b{color:var(--ink-dim);font-weight:500}
  <div class="grid side">
   <div class="card">
    <h2>Redeem THLR for PLS</h2>
-   <p class="lead">Swap THLR for its face value in PLS, drawn from the riskiest vault. This is the peg&rsquo;s floor: whenever THLR trades below a dollar, buying it and redeeming it here is profitable, and that is what pushes it back up. It needs no permission and no vault of your own.</p>
+   <p class="lead">Swap THLR for its face value in PLS, drawn from the riskiest vault. This is the peg&rsquo;s floor: once THLR trades far enough below a dollar to clear the redemption fee and your gas, buying it and redeeming it here pays, and that is what pushes the price back up. Below that margin it does not, and if no vault is eligible there is nothing to draw at all. It needs no permission and no vault of your own.</p>
    <div class="row"><span class="k">Redemption fee</span><span class="v num" id="rd-fee">&mdash;</span></div>
    <div class="row"><span class="k">Drawn from</span><span class="v num" id="rd-target">&mdash;</span></div>
    <div class="row"><span class="k">Redeemable right now</span><span class="v num" id="rd-cap">&mdash;</span></div>
@@ -291,7 +291,7 @@ footer b{color:var(--ink-dim);font-weight:500}
    <div id="rd-out" class="out" hidden></div>
    <div id="rd-msg"></div>
    <button class="btn primary lg" id="rd-go" disabled>Connect wallet</button>
-   <p class="hint" style="margin-top:12px">Redemption never touches a vault under 110% &mdash; those belong to liquidation, and taking them at face value here would steal the discount that pays a liquidator. A vault cannot be redeemed below the 5&nbsp;THLR minimum debt either: the walk stops there rather than trimming past it. You are paid at the oracle price, less the fee, and the fee rises with the size of the redemption relative to supply.</p>
+   <p class="hint" style="margin-top:12px">Redemption never touches a vault under 110% &mdash; those belong to liquidation, and taking them at face value here would steal the discount that pays a liquidator. A vault cannot be redeemed below the 5&nbsp;THLR minimum debt either: the walk stops there rather than trimming past it. You are paid at the oracle price, less the fee, and the fee rises with the size of the redemption relative to supply. The amount you enter is a <b>limit</b>, not a promise: the walk draws what it can and only that much is burned, so a figure quoted here can move before the block lands.</p>
   </div>
 
   <div class="card">
@@ -617,6 +617,12 @@ async function refresh(){
   const base=(peek&&peek[0]>0n)?peek[0]:pk[0];
   S.price=(pk[1]!==0n && pk[1]<base) ? pk[1] : base;
   S.pending=(S.price!==pk[0]);
+  // A FOURTH price, and it is not the one above. redeem() prices at
+  // _safeMintPrice(), WITHOUT the pendingTarget floor that _conservativePrice
+  // applies -- so while a lower target is pending, quoting a redemption at
+  // S.price overstates the PLS paid out, because a smaller divisor buys more.
+  // The Lens planner uses _priceView() for the same reason. Keep them apart.
+  S.mintPrice=base;
   // ThalerLens._liquidationPriceView():
   //     if (spot && p > 0) return (p, true);
   //     return (_priceView(), false);
@@ -991,7 +997,7 @@ const isMe=a=>!!(me&&a&&a!==Z&&a.toLowerCase()===me.toLowerCase());
    A preview that clamps to a single cap therefore promises 3.00 where the
    chain would pay 1.000054. So every quote comes from the planner itself,
    debounced, and the box admits it does not know until the answer lands. */
-let rdTimer=0, rdQuote=null;
+let rdTimer=0, rdQuote=null, rdSeq=0;
 
 async function refreshKeeper(){
  const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault);
@@ -1016,7 +1022,7 @@ async function refreshKeeper(){
 }
 
 function renderKeeper(){
- const px=S.price||0n;
+ const px=S.mintPrice||0n;   // redemption price, NOT the conservative one
  $("#rd-fee").textContent=(S.rdFee===undefined||S.rdFee===null)?"—":(Number(S.rdFee)/100).toFixed(2)+"%";
  $("#rd-target").textContent=S.riskiest===undefined?"—":(isMe(S.riskiest)?"your own vault":shortAddr(S.riskiest));
  $("#rd-cap").textContent=S.rdCap===undefined?"—":fTHLR(S.rdCap);
@@ -1039,11 +1045,12 @@ function renderKeeper(){
   box.hidden=false;
   box.innerHTML= got===0n
    ? `<div class="row"><span class="k">Nothing can be drawn for that amount</span><span class="num"></span></div>`
-   : `<div class="big"><span class="k">You receive</span><span class="v">${fPLS(payout)}</span></div>`
-     +`<div class="row"><span class="k">You burn</span><span class="num">${fTHLR(got)}</span></div>`
+   : `<div class="big"><span class="k">You receive, about</span><span class="v">${fPLS(payout)}</span></div>`
+     +`<div class="row"><span class="k">You authorise up to</span><span class="num">${fTHLR(typed)}</span></div>`
+     +`<div class="row"><span class="k">Likely drawn</span><span class="num">${fTHLR(got)}</span></div>`
      +`<div class="row"><span class="k">Worth</span><span class="num">${fUSD(usdOf(drawn,px),2)} of PLS before the fee</span></div>`
      +`<div class="row"><span class="k">Fee</span><span class="num">${fPLS(fee)}</span></div>`
-     +(got<typed?`<div class="row"><span class="k">Capped</span><span class="num">you asked for ${fTHLR(typed)}; the walk can only draw ${fTHLR(got)}</span></div>`:"")
+     +(got<typed?`<div class="row"><span class="k">Why less</span><span class="num">the walk can only draw ${fTHLR(got)} at this moment</span></div>`:"")
      +(isMe(S.riskiest)?`<div class="row"><span class="k">Note</span><span class="num">this draws on your own vault</span></div>`:"");
  }
  $("#rd-go").textContent=signer?"Redeem":"Connect wallet";
@@ -1082,10 +1089,16 @@ function rdInput(){
 async function quoteRedeem(){
  const el=$("#i-redeem"); const v=el?toWei(el.value):null;
  if(!v||v===0n){ rdQuote=null; return renderKeeper(); }
+ // Cancelling the TIMER does not cancel a request already in flight, and
+ // responses can land out of order. Without this, an older quote arriving
+ // last overwrites the current one; the box then sees asked !== typed and
+ // sits on "working out" for ever, because nothing else will re-render it.
+ const seq=++rdSeq;
  try{
   const pl=await C(A.lens,ABI.lens).redemptionPlan(v,20n);
+  if(seq!==rdSeq) return;              // superseded; discard silently
   rdQuote={asked:v,got:pl[0],prev:pl[2],next:pl[3]};
- }catch(e){ rdQuote=null; }
+ }catch(e){ if(seq!==rdSeq) return; rdQuote=null; }
  renderKeeper();
 }
 
@@ -1105,13 +1118,19 @@ async function doRedeem(){
   return note("err","Nothing can be redeemed right now. Every vault is either at the 5 THLR minimum debt or below 110%, where liquidation applies instead.","#rd-msg");
  if(S.rdFee===undefined||S.rdFee===null)
   return note("err","No fee quote available. Reload and try again.","#rd-msg");
- if(got<v) note("info",`Only ${fTHLR(got)} of your ${fTHLR(v)} can be drawn — redeeming that.`,"#rd-msg");
- // Burn exactly what the plan says is drawable, so the allowance, the fee
- // quote and the amount all describe the same redemption.
- if(!await ensureAllowance(got,"#rd-msg")) return;
+ if(got<v) note("info",`About ${fTHLR(got)} of your ${fTHLR(v)} looks drawable right now. Sending the full ${fTHLR(v)} as a limit — only what is actually drawn gets burned.`,"#rd-msg");
+ // SEND WHAT THE USER AUTHORISED, NOT THE QUOTED FILL. redeem() burns
+ // `thlrAmount - remaining`, so a larger figure is a LIMIT, never an
+ // overpayment. Sending the quote instead turns a full redemption into a
+ // partial one whenever the debt grows between quote and block: ask for a
+ // vault's whole 6 THLR, let interest make it 6.0000001, and 6 is suddenly a
+ // partial that the MIN_DEBT rule trims back to about 1. The fee ceiling does
+ // not catch that. The plan is still worth having -- its hints are an
+ // optimisation the sorted list validates and discards if stale.
+ if(!await ensureAllowance(v,"#rd-msg")) return;
  // maxFeeBps is the quote itself: if somebody redeems ahead of us and the
  // rate climbs, this reverts rather than silently charging more.
- await send("Redemption",vaultW(),"redeem",[got,20n,S.rdFee,plan[2],plan[3]],undefined,"#rd-msg");
+ await send("Redemption",vaultW(),"redeem",[v,20n,S.rdFee,plan[2],plan[3]],undefined,"#rd-msg");
 }
 
 async function doLiquidate(how){
