@@ -17,3 +17,7 @@ REVIEW_TASKS.md
 # V2 design notes describe where V1 is weak while V1 is live. Same rule as
 # REVIEW.md: local until the user decides to publish them.
 docs/V2-*.md
+# The V2 simulation harness demonstrates the same V1 weakness the spec does
+# (par redemption is a race once the estate is exhausted). Same rule, same
+# reason. Flip both together when the spec is published.
+sim/
