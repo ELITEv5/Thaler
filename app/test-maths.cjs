@@ -1,34 +1,77 @@
-// Tests the CONTRACT'S OWN predicate, not the UI's display value.
-// ThalerVault._isSafeAt:  mulDiv(col*100, price, PRECISION) >= debt * 150
-const U=10n**18n, FLOOR=150n, LIQ=110n;
+/**
+ * Tests the functions AS SHIPPED. It reads app/index.html, extracts the real
+ * maths block and evaluates it, so a regression in the page breaks this test.
+ * An earlier version copied the formulas, which meant the page could rot while
+ * the test stayed green -- and it allowed one unit of slack, which let 149%
+ * pass as 150% and hid the defect it was written to find. No tolerances now.
+ */
+const fs=require("fs"), path=require("path");
+const src=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
+
+// Pull the shipped constants and maths out of the page itself.
+const consts=/const U=10n\*\*18n[\s\S]*?const MIN_DEBT=[^\n]*\n/.exec(src);
+const maths=/\/\* ── core maths[\s\S]*?(?=function note\()/.exec(src);
+if(!consts||!maths){ console.error("FAIL: could not extract maths from index.html"); process.exit(1); }
+const E={formatUnits:(v,d)=>{const s=(v<0n?-v:v).toString().padStart(d+1,"0");
+  const r=(v<0n?"-":"")+s.slice(0,-d)+"."+s.slice(-d); return r.replace(/\.?0+$/,"")||"0";}};
+const scope={};
+new Function("E","S","exports",consts[0]+maths[0]+
+  "exports.f={ceilDiv,needFor,quant,usdOf,ratioOf,liqPxOf,plsNeeded,thlrFrom,freeCollateral,depositToHealth,MARGIN_BPS,U,FLOOR,LIQ};"
+)(E,{},scope);
+const f=scope.f, U=f.U, FLOOR=f.FLOOR, LIQ=f.LIQ;
 const PX=4994865772547n;
-const ceilDiv=(a,b)=>b===0n?0n:(a+b-1n)/b;
-const needFor=(d,p,px)=>px===0n?0n:ceilDiv(d*p*U,100n*px);
+
+// The contract's own predicate: ThalerVault._isSafeAt
 const isSafeAt=(col,debt,px)=> debt===0n ? true : (col*100n*px)/U >= debt*FLOOR;
+// Debt after `secs` of simple interest at INTEREST_BPS = 100 (1%/yr)
+const accrue=(d,secs)=> d + (d*100n*BigInt(secs))/(10000n*31536000n);
 
-function freeCeil(c,d,px){ if(d===0n)return c; const n=needFor(d,FLOOR,px); return c>n?c-n:0n; }
-function freeTrunc(c,d,px){ if(d===0n)return c; const n=(d*FLOOR*U)/(100n*px); return c>n?c-n:0n; }
-function depCeil(c,d,px){ const n=needFor(d,FLOOR,px); return c>=n?0n:n-c; }
-function depTrunc(c,d,px){ const n=(d*FLOOR*U)/(100n*px); return c>=n?0n:n-c; }
+let fail=0;
+const T=(name,cond,extra="")=>{ if(!cond) fail++;
+  console.log((cond?"  ok   ":"  FAIL ")+name.padEnd(58)+extra); };
 
-let bad=0;
-console.log("MAX WITHDRAW -- would the contract accept what's left?\n");
-console.log("  collateral     debt   truncating   ceiling");
-for(const [c,d] of [[2000000n,5n],[2000000n,6n],[1700000n,5n],[10000000n,20n],[3333333n,7n]]){
+console.log("MAX WITHDRAW -- contract predicate, with interest still accruing");
+for(const [c,d] of [[2000000n,5n],[1700000n,5n],[10000000n,20n],[3333333n,7n]])
+ for(const secs of [0,12,3600,43200]){
   const col=c*U, debt=d*U;
-  const a=isSafeAt(col-freeTrunc(col,debt,PX),debt,PX);
-  const b=isSafeAt(col-freeCeil (col,debt,PX),debt,PX);
-  if(!b) bad++;
-  console.log(`  ${String(c).padStart(10)} ${String(d).padStart(6)}   ${(a?"accept":"REVERT").padEnd(12)} ${b?"accept":"REVERT"}`);
+  const left=col-f.freeCollateral(col,debt,PX);
+  T(`col ${c} debt ${d}, mined after ${secs}s`, isSafeAt(left,accrue(debt,secs),PX));
+ }
+
+console.log("\nFRACTIONAL DEBT -- 6dp rounding must not create a sub-minimum tail");
+for(const d of [5000000123456789000n, 5000000000000000001n, 7777777777777777777n]){
+  const shown=f.quant(d,6,false);                 // what the Max box displays
+  const typed=BigInt(Math.round(parseFloat(shown)*1e6))*10n**12n;
+  // repayAll must be tracked, because the displayed value is SHORT of the debt
+  T(`debt ${d} -> box shows ${shown}`, typed<=d, typed<d?"(short -> needs the flag)":"(exact)");
+  const remainder=d-typed;
+  if(remainder>0n) T(`  remainder ${remainder} would be below MIN_DEBT`, remainder<5n*U, "-> revert if not flagged");
 }
-console.log("\nTOP-UP TO HEALTH -- does the deposit actually reach 150%?\n");
-console.log("  collateral     debt   truncating   ceiling");
-for(const [c,d] of [[1000000n,5n],[1200000n,6n],[900000n,4n],[1500001n,5n]]){
+
+console.log("\nTOP-UP TO HEALTH -- reaches the floor and survives a block");
+for(const [c,d] of [[1000000n,5n],[1200000n,6n],[900000n,4n]]){
   const col=c*U, debt=d*U;
-  const a=isSafeAt(col+depTrunc(col,debt,PX),debt,PX);
-  const b=isSafeAt(col+depCeil (col,debt,PX),debt,PX);
-  if(!b) bad++;
-  console.log(`  ${String(c).padStart(10)} ${String(d).padStart(6)}   ${(a?"healthy":"STILL LOW").padEnd(12)} ${b?"healthy":"STILL LOW"}`);
+  T(`col ${c} debt ${d}`, isSafeAt(col+f.depositToHealth(col,debt,PX),debt,PX));
 }
-console.log("\n"+(bad?`*** ${bad} ceiling-version failures ***`:"ceiling version: every case accepted by the contract"));
-process.exit(bad?1:0);
+
+console.log("\nPENDING LOWER PRICE -- requirements must use the lower figure");
+{ const lower=PX*90n/100n;
+  T("more PLS required at the lower price",
+    f.plsNeeded(100n*U,200n,lower) > f.plsNeeded(100n*U,200n,PX));
+  T("less withdrawable at the lower price",
+    f.freeCollateral(2000000n*U,5n*U,lower) < f.freeCollateral(2000000n*U,5n*U,PX)); }
+
+console.log("\nBORROW ROUND TRIP -- resulting position satisfies the contract");
+for(const t of [5n,100n,5000n]) for(const r of [155n,200n,300n])
+  T(`${t} THLR @ ${r}%`, isSafeAt(f.plsNeeded(t*U,r,PX),t*U,PX));
+
+console.log("\nSHIPPED HANDLERS -- guards present in the page source");
+T("repay-all is tracked by a flag, not inferred", /repayAll\s*\|\|/.test(src));
+T("typing in the repay box clears the flag", /repayAll=false;\s*render\(\)/.test(src));
+T("close permits a debt-free vault", /S\.debt\|\|S\.debt===0n\)&&\(!S\.col/.test(src));
+T("close skips approval when there is no debt", /if\(S\.debt&&S\.debt>0n\)\{/.test(src));
+T("price mirrors _conservativePrice", /pk\[1\]!==0n && pk\[1\]<pk\[0\]/.test(src));
+T("withdraw keeps an interest margin", /MARGIN_BPS/.test(src) && f.MARGIN_BPS>0n);
+
+console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"all checks pass against the shipped page"));
+process.exit(fail?1:0);

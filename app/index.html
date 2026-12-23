@@ -214,7 +214,7 @@ footer b{color:var(--ink-dim);font-weight:500}
     <p class="lead">Take collateral back out, down to a 150% ratio.</p>
     <div class="field"><label>Withdraw <b data-max="free">max safe</b></label>
      <div class="inp"><input id="i-withdraw" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>PLS</span></div></div>
-    <p class="hint">Locked for five minutes after any deposit.</p>
+    <p class="hint">Locked for five minutes after any deposit. &ldquo;Max safe&rdquo; keeps a 0.2% margin below the floor, because interest keeps accruing until your transaction is mined &mdash; a withdrawal computed to land exactly on 150% would already be under it.</p>
    </div>
 
    <div data-p="close" hidden>
@@ -387,7 +387,7 @@ const SAYS={
 const ro=new E.JsonRpcProvider(RPC,{chainId:369,name:"pulsechain"});
 const $=s=>document.querySelector(s);
 const C=(a,abi,p)=>new E.Contract(a,abi,p||ro);
-let signer=null, me=null, tab="borrow", ratio=200n, S={}, lock=false;
+let signer=null, me=null, tab="borrow", ratio=200n, S={}, lock=false, repayAll=false;
 const LABEL={borrow:"Deposit & borrow",deposit:"Deposit collateral",repay:"Repay THLR",withdraw:"Withdraw PLS",close:"Close vault"};
 
 /* ── formatting: BigInt in, string out. Number only at render. ─────── */
@@ -436,12 +436,18 @@ const plsNeeded=(thlr,pct,px)=> px>0n ? ceilDiv(thlr*pct*U, 100n*px) : 0n;
 const thlrFrom =(pls,pct,px)=> pct>0n ? (usdOf(pls,px)*100n)/pct : 0n;
 /** Collateral a position must hold to sit at exactly `pct`%, rounded UP. */
 const needFor=(debt,pct,px)=> px===0n ? 0n : ceilDiv(debt*pct*U, 100n*px);
-/** Collateral removable while STILL meeting the 150% floor. Rounds the
- *  requirement up, so the remainder is >= 150% and the contract accepts it. */
+/** Collateral removable while STILL meeting the 150% floor.
+ *  Ceiling rounding makes the SNAPSHOT exact; it does not keep it valid until
+ *  the transaction mines. Debt accrues 1%/yr continuously, so a withdrawal
+ *  computed to land on exactly 150% is already under it by the next block.
+ *  The requirement is therefore computed against debt plus MARGIN_BPS, which
+ *  is why this is "max safe" and not "the exact maximum". */
+const MARGIN_BPS=20n;   // 0.20% -- roughly 18 hours of interest at 1%/yr
 function freeCollateral(col,debt,px){
   if(debt===0n) return col;
   if(px===0n) return 0n;
-  const need=needFor(debt,FLOOR,px);
+  const padded=debt+(debt*MARGIN_BPS)/10000n;
+  const need=needFor(padded,FLOOR,px);
   return col>need ? col-need : 0n;
 }
 /** PLS to deposit to restore the 150% floor, rounded UP so it actually gets
@@ -473,8 +479,17 @@ async function refresh(){
   const [pk,supply,td,tc,ceil,safe,n,spTot]=await Promise.all([
    lens.pokeStatus(), thlr.totalSupply(), vault.totalDebt(), vault.totalCollateral(),
    vault.effectiveDebtCeiling(), vault.isUXSafe(), lens.borrowerCount(), vault.totalStabilityDeposits()]);
-  S.price=pk[0]; S.safe=safe; S.ceiling=ceil; S.totalDebt=td;
+  // ThalerVault._conservativePrice() is min(safeMintPrice, pendingTarget).
+  // Using `committed` alone overstates borrowing room and withdrawal limits
+  // whenever a lower target is pending, which is exactly when it matters.
+  S.committed=pk[0]; S.target=pk[1];
+  S.price=(pk[1]!==0n && pk[1]<pk[0]) ? pk[1] : pk[0];
+  S.pending=(pk[1]!==0n && pk[1]<pk[0]);
+  S.safe=safe; S.ceiling=ceil; S.totalDebt=td;
   $("#price").textContent=fUSD(pk[0],9);
+  const pw=$("#pricewarn");
+  if(pw){ pw.hidden=!S.pending;
+    if(S.pending) pw.textContent="A lower price of "+fUSD(pk[1],9)+" is pending, and the contract uses it for borrowing and withdrawal. Figures below use that lower price."; }
   $("#age").textContent=fDur(pk[2]);
   const ms=$("#mintstate");
   ms.textContent=safe?"borrowing open":"borrowing paused — price stale";
@@ -580,7 +595,13 @@ function render(){
  const have=me!==null;
 
  if(tab==="close"){
-  if(!have||debt===0n){box.hidden=true;return;}
+  if(!have||(debt===0n&&col===0n)){box.hidden=true;return;}
+  if(debt===0n){
+   box.hidden=false;
+   box.innerHTML=`<div class="big"><span class="k">You get back</span><span class="v">${fPLS(col)}</span></div>`
+    +`<div class="msg info" style="margin:8px 0 0">No debt to repay, so no approval is needed.</div>`;
+   return;
+  }
   rows.push(`<div class="big"><span class="k">You burn</span><span class="v">${fTHLR(debt)}</span></div>`);
   rows.push(`<div class="big"><span class="k">You get back</span><span class="v">${fPLS(col)}</span></div>`);
   rows.push(`<div class="row"><span class="k">Your THLR balance</span><span class="num">${fTHLR(S.bal)}</span></div>`);
@@ -609,10 +630,11 @@ function render(){
   if(px>0n&&debt>0n) rows.push(`<div class="row"><span class="k">Extra borrowing room</span><span class="num">${fTHLR(thlrFrom(a,FLOOR,px))}</span></div>`);
  }
  else if(tab==="repay"){ const a=toWei($("#i-repay").value); if(!a||a===0n){box.hidden=true;return;}
-  const pay=a>debt?debt:a; newDebt=debt-pay;
+  const pay=(repayAll||a>debt)?debt:a; newDebt=debt-pay;
   rows.push(`<div class="big"><span class="k">You burn</span><span class="v">${fTHLR(pay)}</span></div>`);
   if(have&&pay>S.bal) warn.push(["err",`You only hold ${fTHLR(S.bal)}.`]);
   if(newDebt>0n&&newDebt<MIN_DEBT) warn.push(["err","That would leave under the 5 THLR minimum. Repay less, or repay it all."]);
+  if(repayAll) warn.push(["info","Repaying everything. A small buffer is sent to cover interest accruing before the block; only the real debt is ever burned."]);
   if(newDebt===0n) warn.push(["info","This clears the debt. Your collateral stays locked — use Close to take it back as well."]);
  }
  else if(tab==="withdraw"){ const a=toWei($("#i-withdraw").value); if(!a||a===0n){box.hidden=true;return;}
@@ -671,11 +693,17 @@ async function act(){
  const V=vaultW();
 
  if(tab==="close"){
-  if(!S.debt||S.debt===0n) return note("err","There is no debt to close.");
-  // Interest accrues between approval and execution, so the allowance carries
-  // a small buffer. repay/close only ever burn the real debt.
-  const buf=S.debt/1000n+1000000000000n;
-  if(!await ensureAllowance(S.debt+buf)) return;
+  // closeVault() reverts only when collateral AND debt are both zero, so a
+  // debt-free vault closes fine and returns its collateral. Demanding debt
+  // here trapped exactly the position the Repay tab tells people to create.
+  if((!S.debt||S.debt===0n)&&(!S.col||S.col===0n))
+   return note("err","This vault is empty \u2014 there is nothing to close.");
+  if(S.debt&&S.debt>0n){
+   // Interest accrues between approval and execution, so the allowance
+   // carries a buffer. close only ever burns the real debt.
+   const buf=S.debt/1000n+1000000000000n;
+   if(!await ensureAllowance(S.debt+buf)) return;
+  }
   return send("Close",V,"closeVault");
  }
 
@@ -750,7 +778,7 @@ $("#sp-out").onclick=()=>{ const v=toWei($("#i-sp").value);
 $("#sp-claim").onclick=()=>send("Claim",vaultW(),"claimCollateralGain");
 
 document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{
- tab=b.dataset.t;
+ tab=b.dataset.t; repayAll=false;
  document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute("aria-selected",String(x===b)));
  document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==tab);
  $("#go").textContent=signer?LABEL[tab]:"Connect wallet";
@@ -763,7 +791,8 @@ document.querySelectorAll("#safety button").forEach(b=>b.onclick=()=>{
 });
 $("#i-thlr").oninput=()=>{recalc("thlr");render();};
 $("#i-pls").oninput =()=>{recalc("pls");render();};
-["#i-deposit","#i-repay","#i-withdraw","#i-sp"].forEach(s=>{const el=$(s); if(el) el.oninput=render;});
+["#i-deposit","#i-withdraw","#i-sp"].forEach(s=>{const el=$(s); if(el) el.oninput=render;});
+$("#i-repay").oninput=()=>{ repayAll=false; render(); };   // typing cancels "all of it"
 
 document.querySelectorAll("[data-max]").forEach(b=>b.onclick=()=>{
  if(!me) return note("err","Connect a wallet first.");
@@ -776,6 +805,7 @@ document.querySelectorAll("[data-max]").forEach(b=>b.onclick=()=>{
   $("#i-thlr").value=quant(thlrFrom(S.maxPls,ratio,px),6,false); lock=false;
   note(""); return render();
  }
+ if(k==="debt") repayAll=true;   // explicit, not inferred from the rounded box
  const m={wallet:S.maxPls,debt:S.debt,free:S.free,spin:S.bal,spout:S.spMine}[k];
  const t={wallet:"#i-deposit",debt:"#i-repay",free:"#i-withdraw",spin:"#i-sp",spout:"#i-sp"}[k];
  if(m===undefined||m===null||!$(t)) return;

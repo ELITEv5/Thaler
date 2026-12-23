@@ -102,7 +102,43 @@ version verified writes with `cast` instead, and so missed that
 methods -- which had broken every write path in the application.
 
 Run both with `node app/test-maths.cjs` and `node app/test-methods.cjs`
-(the latter needs `ethers` beside it).
+(the second needs `ethers`; it skips cleanly if absent, and the vendored
+bundle is gitignored).
+
+**`test-maths.cjs` extracts the real functions from `index.html` and evaluates
+them**, rather than restating the formulas. An earlier version copied them,
+which meant the page could regress while the test stayed green -- and it
+allowed one unit of slack, so 149% passed as 150% and it hid the very defect
+it was written to find. It also greps the shipped handlers for the specific
+guards below, which is how the debt-free-close fix was caught having been
+applied to the preview but not to the handler.
+
+## Four things a review caught after the first pass
+
+**Repay-all is tracked, not inferred.** The Max button writes a 6-decimal
+rounding of the debt into the box, which is strictly *less* than the debt
+whenever it has a seventh decimal. Inferring "all of it" from `v >= debt` was
+therefore false exactly when it mattered, submitting a short payment that left
+a sub-minimum remainder and reverted. A flag now records the intent, and
+typing in the box clears it.
+
+**The price matches `_conservativePrice`.** Borrowing and withdrawal use
+`min(safeMintPrice, pendingTarget)`. Reading `committed` alone overstates
+borrowing room and withdrawal limits whenever a lower target is pending, which
+is precisely when being wrong is expensive. The page now takes the lower of
+the two and says so on screen when they differ.
+
+**Max withdraw keeps a margin.** Ceiling rounding makes the snapshot exact; it
+does not keep it valid until the transaction mines. Debt accrues continuously,
+so a withdrawal computed to land on exactly 150% is already under it by the
+next block. `MARGIN_BPS` is 20 (0.20%, about 18 hours of interest), and the
+test asserts the position still satisfies the contract after 12 seconds, an
+hour and twelve hours of accrual.
+
+**Close works on a debt-free vault.** `closeVault()` reverts only when
+collateral *and* debt are both zero, so a position with collateral and no debt
+closes fine. Demanding debt trapped exactly the position the Repay tab tells
+people to create.
 
 ## Max buttons
 
