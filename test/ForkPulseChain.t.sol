@@ -220,13 +220,21 @@ contract ForkPulseChainTest is Test {
         assertGt(ours, 0, "we derived no price at all from the real pools");
         assertGt(theirs, 0, "the reference returned nothing to compare against");
 
-        // A fact about the reference, independent of anything Thaler does: its
-        // 6-decimal pools can only ever contribute whole multiples of 1e-6 USD,
-        // so a median drawn from them lands on one.
-        assertEq(theirs % 1e12, 0, "the reference reports whole multiples of 1e-6 USD");
-
         console.log("thaler            :", ours);
         console.log("reference (ported):", theirs);
+
+        // The reference's quantisation is REPORTED, NOT ASSERTED. Its 6-decimal
+        // pools can only contribute whole multiples of 1e-6 USD, but whether its
+        // median LANDS on one of them depends on live reserve weights, which no
+        // test controls. Asserting it would put a third party's pool composition
+        // on the deployment path: the day an 18-decimal pool outweighs the
+        // 6-decimal ones, the reference stops quantising and this test fails
+        // having learned nothing about Thaler. Diagnostic only.
+        if (theirs % 1e12 == 0) {
+            console.log("reference is quantised to 1e-6 USD  : yes");
+        } else {
+            console.log("reference is quantised to 1e-6 USD  : no - its median landed on an 18-dp pool");
+        }
 
         // Both directions, because they have DIFFERENT DENOMINATORS and quoting
         // one as the other overstates or understates the gap.

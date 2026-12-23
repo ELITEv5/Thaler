@@ -210,15 +210,25 @@ accordingly:
 
 | wallet | needs | why |
 |---|---|---|
-| **deployer** | ~52,700 PLS | 19,968,126 gas for the deployment, plus ~400 PLS for three sealing transactions. That is all it ever has to pay for. |
-| **a test wallet** | ~10,000,000 PLS (~$50) | the collateral for step 8: two vaults at 300%, a Stability Pool deposit, and the maintenance calls |
+| **deployer** | ~20,000,000 gas | 19,968,126 for the deployment plus three sealing transactions. Quote it in GAS, not PLS: PulseChain's gas price swings, and the same deployment cost 52,700 PLS and 21,800 PLS on the same day. Check `cast gas-price` and multiply. That is all this key ever has to pay for. |
+| **a test wallet** | ~1,600,000 PLS | the collateral for step 8. At $0.000005/PLS that is ~$8, of which $7.50 comes back when the vault closes. |
 
-The collateral is the part that costs something, and it is a different order of
-magnitude from the gas — `MIN_DEBT` is 5 THLR, so the smallest vault the
-contract will open needs $7.50 of collateral at 150%, and a position at exactly
-150% is immediately liquidatable, so a real test wants 300%. **A deployer key
-funded with twenty times the deploy gas can still be unable to open a single
-vault.** Keeping the collateral in a separate wallet removes that confusion
+The collateral is a LOCK-UP, not a cost, and an earlier version of this table
+said otherwise. `MIN_DEBT` is 5 THLR, so the smallest vault the contract will
+open needs $7.50 of collateral at 150% — but `closeVault` returns it, and the
+only money actually spent is gas (~1.2M gas for a full open-to-close lifecycle)
+plus 1% annualised interest on 5 THLR for however long it is open, which over
+half an hour is three ten-thousandths of a cent.
+
+A position at exactly 150% is **not** immediately liquidatable, as this file
+previously claimed: `LIQUIDATION_RATIO` is 110, so it takes a 26.7% fall in PLS
+to put a 150% vault within reach. That error is what justified the old
+"a real test wants 300%" figure. 150% with a little margin is enough for a
+short test; go higher only if you intend to leave the vault open unattended.
+
+**A deployer key funded with twenty times the deploy gas can still be unable to
+open a single vault** — 1,000,000 PLS is 46x the deploy gas and still $2.50
+short of `MIN_DEBT` at 150%. Keeping the collateral in a separate wallet removes that confusion
 entirely, and keeps the key that holds a year of authority doing the minimum.
 
 Fund before the deploy, not after — a deployment that runs out of gas partway
