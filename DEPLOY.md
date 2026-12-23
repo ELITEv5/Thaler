@@ -66,11 +66,16 @@ forge build --sizes
 > read the resulting diff.
 
 
-Then the dry run — **no `--broadcast`**:
+Then the dry run — **no `--broadcast`**, but otherwise the SAME signer
+arguments you will broadcast with. A simulation run without them proves the
+script works; it does not prove it works *for your key at your nonce*, which is
+what the predicted addresses in section 4 depend on:
 
 ```sh
 forge script script/DeployThaler.s.sol:DeployThaler \
-  --rpc-url https://pulsechain-rpc.publicnode.com
+  --rpc-url https://pulsechain-rpc.publicnode.com \
+  --ledger \
+  --sender 0x<your deployer address>
 ```
 
 It must end in `SIMULATION COMPLETE`. Read its console output and check every
@@ -168,8 +173,17 @@ for a throwaway testnet key and is not adequate for this one:
 ```sh
 forge script script/DeployThaler.s.sol:DeployThaler \
   --rpc-url https://pulsechain-rpc.publicnode.com \
-  --ledger            # or --trezor
+  --ledger \
+  --sender 0x<your deployer address>
 ```
+
+(`--trezor` in place of `--ledger` if that is the device.)
+
+**`--sender` is not optional, and `--ledger` is not a sender.** A hardware
+wallet exposes many derived addresses and forge will pick one for you if you
+do not name it. A different derived address is a different `CREATE` input, so
+it deploys to different contracts than the ones you pre-computed. Only pass
+`--ledger` if the address in `--sender` genuinely lives on that Ledger.
 
 A keystore account, if hardware is genuinely unavailable — `--account <name>`
 prompts for the passphrase interactively, so the secret never reaches a shell
@@ -221,8 +235,11 @@ plus 1% annualised interest on 5 THLR for however long it is open, which over
 half an hour is three ten-thousandths of a cent.
 
 A position at exactly 150% is **not** immediately liquidatable, as this file
-previously claimed: `LIQUIDATION_RATIO` is 110, so it takes a 26.7% fall in PLS
-to put a 150% vault within reach. That error is what justified the old
+previously claimed: `LIQUIDATION_RATIO` is 110, so it takes a 26.7% fall to put
+a 150% vault within reach — at constant debt, and measured in the ORACLE's
+conservative price, not spot. Both qualifiers matter. Debt grows with interest,
+so the distance shrinks on its own over a long hold; and the staircase means
+the oracle reaches a new low later than the market does, which cuts both ways. That error is what justified the old
 "a real test wants 300%" figure. 150% with a little margin is enough for a
 short test; go higher only if you intend to leave the vault open unattended.
 
@@ -271,8 +288,14 @@ the list — step 5 checks the console output against it.
 ```sh
 forge script script/DeployThaler.s.sol:DeployThaler \
   --rpc-url https://pulsechain-rpc.publicnode.com \
-  --ledger --broadcast
+  --ledger \
+  --sender 0x<your deployer address> \
+  --broadcast
 ```
+
+Identical to the section 1 dry run but for `--broadcast`. If you changed a
+signer argument between the two, the simulation you read no longer describes
+the transaction you are sending.
 
 **Do not pass `--verify`.** It fails inside forge, not here: forge 1.7.1
 re-encodes the constructor arguments and drops a leading zero byte, handing the
