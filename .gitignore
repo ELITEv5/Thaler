@@ -13,3 +13,7 @@ REVIEW_TASKS.md
 # sibling file so it needs no CDN, and verifying a hash in the HTML against a
 # file nobody can fetch would be theatre. Verified byte-identical to the
 # npm-published ethers@6.13.4 dist build.
+
+# V2 design notes describe where V1 is weak while V1 is live. Same rule as
+# REVIEW.md: local until the user decides to publish them.
+docs/V2-*.md
