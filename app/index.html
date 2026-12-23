@@ -495,12 +495,14 @@ async function refresh(){
   const base=(peek&&peek[0]>0n)?peek[0]:pk[0];
   S.price=(pk[1]!==0n && pk[1]<base) ? pk[1] : base;
   S.pending=(S.price!==pk[0]);
-  // Liquidation reads its OWN branch, which may be spot. The ratio that
-  // decides whether you are liquidatable is measured at THIS price, not the
-  // conservative one, so the warning has to use it or it will say "safe"
-  // while a liquidator is being paid to disagree.
-  S.liqPrice=(liq&&liq[0]>0n)?liq[0]:S.price;
-  S.liqIsSpot=!!(liq&&liq[1]);
+  // ThalerLens._liquidationPriceView():
+  //     if (spot && p > 0) return (p, true);
+  //     return (_priceView(), false);
+  // The fallback is peekPriceView(), NOT the conservative price -- taking
+  // liq[0] when spot is false used a number the contract would not use.
+  const peekP=(peek&&peek[0]>0n)?peek[0]:pk[0];
+  S.liqIsSpot=!!(liq&&liq[1]&&liq[0]>0n);
+  S.liqPrice=S.liqIsSpot?liq[0]:peekP;
   S.safe=safe; S.ceiling=ceil; S.totalDebt=td;
   $("#price").textContent=fUSD(pk[0],9);
   const pw=$("#pricewarn");
@@ -553,21 +555,39 @@ async function refreshMe(){
   f.style.width=(vi[1]===0n?100:pct)+"%";
   f.style.background=vi[1]===0n?"var(--line-2)":crn<LIQ?"var(--bad)":crn<FLOOR?"var(--warn)":"var(--ok)";
 
+  // vaultInfo().collateralRatio is measured at _priceView(). Liquidation is
+  // decided at _liquidationPriceView(), which may be spot and may be lower.
+  // Judging the banner by the first number let it say "safe, 11.3% of room"
+  // while a liquidator was already being paid to disagree.
+  const lr=ratioOf(vi[0],vi[1],S.liqPrice||S.price||0n);
+  const lrn=lr===null?999:Number(lr);
+  const split=lr!==null&&!inf&&lrn!==crn;
   const hb=$("#health"), fb=$("#fixbox");
   if(vi[1]===0n){ hb.hidden=true; fb.hidden=true; }
+  else if(lrn<Number(LIQ)){
+   hb.hidden=false; hb.className="msg err";
+   hb.innerHTML="<b>Liquidatable now.</b> At the liquidation price of "
+    +fUSD(S.liqPrice,9)+(S.liqIsSpot?" (spot)":"")+" this vault is at "+lrn
+    +"%, under the 110% threshold. Anyone may close it and take the collateral"
+    +" at a discount. Act immediately.";
+   fb.hidden=false;
+  }
   else if(crn<Number(LIQ)){
    hb.hidden=false; hb.className="msg err";
    hb.innerHTML="<b>Liquidatable now.</b> Anyone may close this vault and take the collateral at a discount. Act immediately.";
    fb.hidden=false;
   } else if(crn<Number(FLOOR)){
    hb.hidden=false; hb.className="msg warn";
-   hb.innerHTML=`<b>Below the 150% floor.</b> You cannot borrow more or withdraw collateral until this is fixed. PLS must fall ${(100-Number(LIQ)/crn*100).toFixed(1)}% further before you are liquidated.`;
+   hb.innerHTML=`<b>Below the 150% floor.</b> You cannot borrow more or withdraw collateral until this is fixed. PLS must fall ${(100-Number(LIQ)/lrn*100).toFixed(1)}% further before you are liquidated`
+    +(split?`, measured at the liquidation price of ${fUSD(S.liqPrice,9)}${S.liqIsSpot?" (spot)":""}, where this vault is at ${lrn}%.`:".");
    fb.hidden=false;
   } else {
    hb.hidden=false; hb.className="msg "+(crn<200?"warn":"ok");
-   hb.innerHTML=crn<200
-    ? `<b>Healthy, with little room.</b> PLS can fall ${(100-Number(LIQ)/crn*100).toFixed(1)}% before you are liquidated. Adding collateral widens that.`
-    : `<b>Healthy.</b> PLS can fall ${(100-Number(LIQ)/crn*100).toFixed(1)}% before you are liquidated.`;
+   const drop=(100-Number(LIQ)/lrn*100).toFixed(1);
+   const at=split?` At the liquidation price of ${fUSD(S.liqPrice,9)}${S.liqIsSpot?" (spot)":""} this vault is at ${lrn}%.`:"";
+   hb.innerHTML=(crn<200
+    ? `<b>Healthy, with little room.</b> PLS can fall ${drop}% before you are liquidated. Adding collateral widens that.`
+    : `<b>Healthy.</b> PLS can fall ${drop}% before you are liquidated.`)+at;
    fb.hidden=true;
   }
   $("#fix-dep").textContent=fPLS(S.depToHealth);

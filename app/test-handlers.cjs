@@ -187,6 +187,43 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
  T("a typed partial repayment is not inflated to the full debt",
    !!partial && partial.args[0]===1n*U, partial?`sent=${formatUnits(partial.args[0],18)}`:"");
 
+ console.log("\nRISK BANNER MUST BE JUDGED AT THE LIQUIDATION PRICE");
+ // collateralRatio() is measured at _priceView(). Liquidation is decided at
+ // _liquidationPriceView(), which may be SPOT and lower. A banner reading the
+ // first number says "safe, N% of room" while a liquidator is already being
+ // paid to disagree.
+ {
+  const col=2000000n*U;
+  const debt=(col*PRICE*100n)/(U*124n);          // 124% at the mint price
+  const spot=(106n*U*debt)/(col*100n);           // but 106% at spot
+  STATE.vaultInfo=()=>[col,debt,124n,0n,0n,0n,true];
+  STATE.peekPriceView=()=>[PRICE,0n];
+  STATE.getLiquidationPrice=()=>[spot,true];     // isSpot = true
+  // refresh() is module-private; connect() awaits it, so reconnecting is how
+  // the page itself re-reads chain state.
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick(); await tick();
+  const banner=$("#health").innerHTML||"";
+  T("banner reports liquidatable, not a safety margin",
+    /Liquidatable now/.test(banner), banner.replace(/<[^>]+>/g,"").slice(0,78));
+  T("banner does not claim room before liquidation",
+    !/can fall|must fall/.test(banner));
+ }
+
+ console.log("\nFALLBACK: when isSpot is false the liquidation view uses peekPriceView");
+ {
+  const col=2000000n*U;
+  const debt=(col*PRICE*100n)/(U*124n);
+  STATE.vaultInfo=()=>[col,debt,124n,0n,0n,0n,true];
+  STATE.peekPriceView=()=>[PRICE,0n];
+  STATE.getLiquidationPrice=()=>[1n,false];      // a stale number, spot=false
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick(); await tick();
+  const banner=$("#health").innerHTML||"";
+  T("the stale non-spot figure is ignored", !/Liquidatable now/.test(banner),
+    banner.replace(/<[^>]+>/g,"").slice(0,70));
+ }
+
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));
  process.exit(fail?1:0);
 })();

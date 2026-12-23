@@ -139,6 +139,26 @@ Because the DOM comes from the markup, an id the script talks to but the page
 never renders fails here too. `#pricewarn` was exactly that: referenced in
 JavaScript, absent from the HTML, so the warning could never have appeared.
 
+## Two prices, and which number decides what
+
+A vault has **two ratios at once** and they are not interchangeable:
+
+| judged at | price | what it governs |
+|---|---|---|
+| `collateralRatio()` | `_priceView()` = `peekPriceView()` | the 150% floor: borrowing and withdrawal |
+| `_liquidationPriceView()` | spot when `isSpot && p > 0`, else `peekPriceView()` | the 110% threshold: whether anyone may liquidate you |
+
+The risk banner read the first number and so could announce *"PLS must fall
+11.3% further before you are liquidated"* while the vault stood at 106% at the
+liquidation price and a liquidator was already being paid to disagree. The
+banner now computes the ratio at the liquidation price, names that price when
+the two differ, and says `(spot)` when it is the spot branch.
+
+The fallback mirrors the Lens exactly. `getLiquidationPrice()` returning a
+figure with `isSpot = false` means *that figure is not usable*; the contract
+falls back to `peekPriceView()`, and taking the returned number anyway used a
+price the contract would never use.
+
 ## Four things a review caught after the first pass
 
 **Repay-all is tracked, not inferred.** The Max button writes a 6-decimal
