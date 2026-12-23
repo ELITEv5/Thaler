@@ -227,6 +227,7 @@ footer b{color:var(--ink-dim);font-weight:500}
     </div>
     <div class="field"><label>You must deposit <b data-max="affordable">what can I afford?</b></label>
      <div class="inp calc"><input id="i-pls" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>PLS</span></div></div>
+    <p class="hint" id="haveHint" hidden></p>
     <p class="hint">Edit either box — the other follows. Deposit more than the minimum and your ratio rises.</p>
    </div>
 
@@ -664,16 +665,34 @@ function recalc(from){
  if(lock) return; lock=true;
  const px=S.price||0n;
  const T=$("#i-thlr"), P=$("#i-pls");
+ // Collateral already locked counts toward the target ratio. Without this,
+ // a vault holding PLS and no debt had no way to borrow at all: Borrow
+ // demanded a fresh deposit and there was no mint-only path anywhere.
+ const have=S.col||0n, debt=S.debt||0n;
  if(px>0n){
   if(from==="pls"){
-   const pls=toWei(P.value);
-   T.value = (pls&&pls>0n) ? quant(thlrFrom(pls,ratio,px),6,false) : "";
+   const pls=toWei(P.value)||0n;
+   const totalDebt=thlrFrom(have+pls,ratio,px);
+   T.value = totalDebt>debt ? quant(totalDebt-debt,6,false) : "0";
   }else{
    const thlr=toWei(T.value);
-   P.value = (thlr&&thlr>0n) ? quant(plsNeeded(thlr,ratio,px),4,true) : "";
+   if(!thlr||thlr===0n){ P.value=""; }
+   else{
+    const need=needFor(debt+thlr,ratio,px);
+    P.value = need>have ? quant(need-have,4,true) : "0";
+   }
   }
  }
  lock=false;
+ const hint=$("#haveHint");
+ if(hint){
+  hint.hidden = have===0n;
+  if(have>0n){
+   const room=thlrFrom(have,ratio,px);
+   hint.textContent=`You already have ${fPLS(have)} locked. At ${ratio}% that covers `
+    +`${fTHLR(room>debt?room-debt:0n)} of borrowing with no further deposit.`;
+  }
+ }
 }
 
 /* ── preview ────────────────────────────────────────────────────────── */
@@ -700,10 +719,13 @@ function render(){
 
  let v=null, newCol=col, newDebt=debt;
  if(tab==="borrow"){
-  const thlr=toWei($("#i-thlr").value), pls=toWei($("#i-pls").value);
-  if(!thlr||thlr===0n||!pls||pls===0n){box.hidden=true;return;}
+  const thlr=toWei($("#i-thlr").value);
+  const pls=toWei($("#i-pls").value)||0n;
+  if(!thlr||thlr===0n){box.hidden=true;return;}
   newCol=col+pls; newDebt=debt+thlr; v=pls;
-  rows.push(`<div class="big"><span class="k">You lock</span><span class="v">${fPLS(pls)}</span></div>`);
+  rows.push(pls>0n
+   ? `<div class="big"><span class="k">You lock</span><span class="v">${fPLS(pls)}</span></div>`
+   : `<div class="big"><span class="k">You lock</span><span class="v">nothing further</span></div>`);
   rows.push(`<div class="big"><span class="k">You receive</span><span class="v">${fTHLR(thlr)}</span></div>`);
   if(newDebt<MIN_DEBT) warn.push(["err",`Minimum debt is 5 THLR. Borrow at least ${fTHLR(MIN_DEBT-debt)}.`]);
   if(S.maxMint!==undefined&&debt===0n&&S.ceiling!==undefined&&S.totalDebt!==undefined&&S.totalDebt+thlr>S.ceiling)
@@ -796,12 +818,17 @@ async function act(){
  }
 
  if(tab==="borrow"){
-  const thlr=toWei($("#i-thlr").value), pls=toWei($("#i-pls").value);
-  if(!thlr||thlr===0n||!pls||pls===0n) return note("err","Enter how much you want to borrow.");
+  const thlr=toWei($("#i-thlr").value);
+  const pls=toWei($("#i-pls").value)||0n;
+  if(!thlr||thlr===0n) return note("err","Enter how much you want to borrow.");
   if((S.debt||0n)+thlr<MIN_DEBT) return note("err","Minimum debt is 5 THLR.");
-  // At exactly AUTO_MINT_RATIO the contract does both in one transaction.
-  const want=ratioOf(pls,thlr,S.price||0n);
-  if(want!==null&&want===AUTO) return send("Borrow",V,"depositAndMintPLS",[Z,Z],pls);
+  // Already collateralised: no deposit needed, just mint.
+  if(pls===0n) return send("Borrow",V,"mint",[thlr,Z,Z]);
+  // A fresh vault at exactly AUTO_MINT_RATIO is one transaction.
+  if((S.col||0n)===0n){
+   const want=ratioOf(pls,thlr,S.price||0n);
+   if(want!==null&&want===AUTO) return send("Borrow",V,"depositAndMintPLS",[Z,Z],pls);
+  }
   note("info","This takes two confirmations: lock the PLS, then borrow against it.");
   if(!await send("Deposit",V,"depositPLS",[Z,Z],pls)) return;
   return send("Borrow",V,"mint",[thlr,Z,Z]);

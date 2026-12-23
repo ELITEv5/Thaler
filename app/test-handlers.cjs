@@ -27,7 +27,7 @@ function mkEl(attrs){
     addEventListener(){}, focus(){}};
 }
 const els=[];
-const tagRe=/<(div|button|input|p|span|b|svg|u|i|em)\b([^>]*)>/g;
+const tagRe=/<(div|button|input|p|span|b|svg|u|i|em)\b([^>]*?)(\/?)>/g;
 let m;
 while((m=tagRe.exec(markup))){
   const raw=m[2], a={tag:m[1], data:{}};
@@ -37,11 +37,37 @@ while((m=tagRe.exec(markup))){
     if(k[1].startsWith("data-")) a.data[k[1].slice(5).replace(/-(\w)/g,(_,c)=>c.toUpperCase())]=k[2];
     else a[k[1]]=k[2];
   }
-  els.push(mkEl(a));
+  const el=mkEl(a);
+  el.__pos=m.index;                      // where the open tag starts
+  el.__end=tagRe.lastIndex;              // where it ends
+  el.__void=(m[3]==="/")||m[1]==="input";
+  els.push(el);
 }
+/** Character offset of an element's matching close tag, so descendant
+ *  selectors can be answered by containment rather than by guessing a window
+ *  of four siblings -- which returned nothing for "#safety button" and so
+ *  left the page's own ratio-selector wiring untested. */
+function closeOf(el){
+  if(el.__void) return el.__end;
+  const open=new RegExp("<"+el.attrs.tag+"\\b","g");
+  const close=new RegExp("</"+el.attrs.tag+">","g");
+  open.lastIndex=el.__end; close.lastIndex=el.__end;
+  let depth=1, oi=open.exec(markup), ci=close.exec(markup);
+  while(ci){
+    if(oi && oi.index<ci.index){ depth++; oi=open.exec(markup); continue; }
+    depth--; if(depth===0) return ci.index;
+    ci=close.exec(markup);
+  }
+  return markup.length;
+}
+for(const el of els) el.__close=closeOf(el);
 function match(el,sel){
   sel=sel.trim();
-  if(sel.startsWith("#")) return el.attrs.id===sel.slice(1);
+  // Only a BARE "#id" is an id lookup. "#safety button" starts with "#" too,
+  // and taking this branch for it compared "safety button" against ids,
+  // matched nothing, and silently left the page's ratio-selector wiring
+  // untested.
+  if(sel.startsWith("#") && !/\s/.test(sel)) return el.attrs.id===sel.slice(1);
   let mm;
   if((mm=/^\[([a-zA-Z-]+)=([^\]]+)\]$/.exec(sel))){
     const key=mm[1], val=mm[2].replace(/^["']|["']$/g,"");
@@ -58,9 +84,7 @@ function match(el,sel){
   if((mm=/^#(\S+)\s+(\w+)$/.exec(sel))){            // "#safety button"
     const parent=els.find(e=>e.attrs.id===mm[1]);
     if(!parent) return false;
-    const pi=els.indexOf(parent);
-    const i=els.indexOf(el);
-    return el.attrs.tag===mm[2] && i>pi && i<=pi+4;
+    return el.attrs.tag===mm[2] && el.__pos>parent.__end && el.__pos<parent.__close;
   }
   return false;
 }
@@ -270,6 +294,40 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   const b=$("#health").innerHTML||"";
   T("109% is liquidatable", /Liquidatable now/.test(b),
     b.replace(/<[^>]+>/g,"").slice(0,76));
+ }
+
+ console.log("\nALREADY COLLATERALISED -- borrowing must not demand a fresh deposit");
+ // A vault holding PLS with no debt had no route to borrow at all: Borrow
+ // required a new deposit and no mint-only path existed anywhere in the UI.
+ {
+  const col=2000000n*U;
+  STATE.vaultInfo=()=>[col,0n,(1n<<255n),0n,0n,0n,false];
+  STATE.peekPriceView=()=>[PRICE,0n];
+  STATE.getLiquidationPrice=()=>[PRICE,true];
+  STATE.maxMint=()=>6n*U;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick(); await tick();
+  const bt=document.querySelectorAll("[role=tab]").find(b=>b.dataset.t==="borrow");
+  if(bt&&bt.onclick) bt.onclick();
+  // At 200% the 2,000,000 PLS covers only 4.99 THLR, UNDER the 5 THLR
+  // minimum debt -- so the position cannot be opened at that ratio at all.
+  // At 155% it covers 6.44, so select that and ask for 6.
+  const s155=document.querySelectorAll("#safety button").find(b=>b.dataset.r==="155");
+  if(s155&&s155.onclick) s155.onclick();
+  await tick();
+  $("#i-thlr").value="6";
+  if($("#i-thlr").oninput) $("#i-thlr").oninput();
+  await tick();
+  T("required deposit is zero", $("#i-pls").value==="0", `box="${$("#i-pls").value}"`);
+  T("the hint explains the locked collateral", /already have/.test($("#haveHint").textContent||""),
+    ($("#haveHint").textContent||"").slice(0,70));
+  CALLS.length=0;
+  if($("#go").onclick) await $("#go").onclick();
+  await tick();
+  const mintCall=CALLS.find(c=>c.m==="mint"&&c.phase==="sim");
+  const depCall=CALLS.find(c=>/deposit/i.test(c.m)&&c.phase==="sim");
+  T("mint() is called with the asked amount", !!mintCall && mintCall.args[0]===6n*U, mintCall?`amount=${formatUnits(mintCall.args[0],18)}`:"");
+  T("no deposit transaction is sent", !depCall);
  }
 
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));
