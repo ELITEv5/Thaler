@@ -412,6 +412,33 @@ end a power permanently and early. Sealing is the only way a long window
 becomes a short and *enforceable* commitment — nobody can compel it, so until
 it happens users are trusting the key's restraint rather than the code's.
 
+### Stage the seals. They are not one decision.
+
+Do the two pointer seals early and leave the ceiling seal for later. The two
+powers are not comparable in what their loss costs you or what their abuse
+costs users:
+
+| unsealed power | timelock | worst case |
+|---|---|---|
+| vault pointer (`proposeVault`) | 7 days, then a 7-day execution window | the token and oracle point at an attacker's vault. **Catastrophic** |
+| ceiling raise (`proposeDebtCeilingRaise`) | 7 days | more THLR creatable, bounded by `MAX_DEBT_CEILING` and still by the oracle's depth cap |
+
+So `seal()` on the token and oracle removes the only outcome that ends the
+protocol, and costs you nothing you would ever legitimately use once the vault
+is judged correct. Do it as soon as step 8 passes.
+
+`sealDebtCeiling()` is the opposite trade, because **`lowerDebtCeiling` is
+immediate, deployer-only, and the only brake that exists** — there is no pause
+function anywhere in `src/`. Sealing the ceiling surrenders that brake to buy
+a credibility gain over a power that is already timelocked and capped. Keep it
+until you have a reason, and let the 365-day window end it if nothing happens.
+
+This matters most if the deploying key is a browser-extension or keystore key
+rather than hardware. You cannot make such a key stronger after the fact, but
+staging the seals this way collapses the window in which stealing it would be
+catastrophic from ninety days to however long step 8 takes, while keeping the
+one lever that lets you respond to anything else.
+
 ## 9. Day one is not done
 
 These are operational, and none of them is solved by the contract:
