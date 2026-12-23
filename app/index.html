@@ -36,6 +36,17 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba
 .btn.sm{padding:7px 12px;font-size:12.5px}
 .btn.lg{padding:15px;font-size:15px;width:100%}
 .grid{display:grid;gap:16px;margin-top:20px}
+/* Grid and flex children default to min-width:auto, so they refuse to shrink
+   below their content's min-content width and force the whole page to scroll
+   sideways on a phone. Measured: a hard 422px floor at every width below it. */
+.grid>*{min-width:0}
+.card,.row,.out,.fix,.fix>div,.seg,.tabs,.inp,.strip,.hdr,.px{min-width:0}
+.row{flex-wrap:wrap}
+.row .k{flex:1 1 auto}
+/* When a row wraps on a narrow screen the value drops to its own line; keep
+   it right-aligned so the column of figures still reads as a column. */
+.row .v,.row .num{margin-left:auto;text-align:right}
+.strip{row-gap:12px}
 @media(min-width:940px){.grid.two{grid-template-columns:1fr 1fr}.grid.side{grid-template-columns:1.25fr .75fr}}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px}
 .card h2{font:600 11.5px/1 Inter;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:18px}
@@ -90,6 +101,27 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba
 .fix div{flex:1;min-width:150px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .fix .t{font-size:11.5px;color:var(--ink-faint);margin-bottom:5px}
 .fix .n{font:500 16px/1 var(--mono)}
+@media(max-width:560px){
+  .wrap{padding:0 14px}
+  .card{padding:16px;border-radius:13px}
+  .ratio{font-size:38px}
+  .px b{font-size:19px}
+  .tabs button{padding:9px 10px;font-size:12.5px}
+  .tabs{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .seg button{font-size:11.5px;padding:9px 2px}
+  .seg button em{font-size:13px}
+  .inp input{font-size:16px}          /* 16px stops iOS zooming on focus */
+  .fix>div{min-width:0;flex:1 1 100%}
+  .hdr{gap:9px}
+  .btn{padding:10px 13px}
+}
+@media(max-width:400px){
+  /* The header is the last thing that overflows: the status pill plus a
+     two-word button exceed 320px. The pill is decoration, the button is not. */
+  .pill{display:none}
+  #connect{padding:10px 12px;font-size:13px}
+  .brand small{display:none}
+}
 footer{margin-top:44px;padding-top:24px;border-top:1px solid var(--line);color:var(--ink-faint);font-size:12.5px;line-height:1.75}
 footer b{color:var(--ink-dim);font-weight:500}
 .addr{font-family:var(--mono);font-size:11px;color:#4D555E;word-break:break-all;margin-top:12px}

@@ -70,8 +70,18 @@ All five are verified `exact_match` on Sourcify.
 
 - **ethers is loaded from a CDN.** For genuine IPFS self-containment it has to
   be inlined; a CDN script tag is a dependency on a server that can be blocked.
-- **Mobile layout is unverified.** The grid collapses below 900px and the tab
-  strip scrolls horizontally, but it has not been looked at on a real phone.
+- **Mobile layout is measured, not phone-tested.** Rendering the page in an
+  iframe gives it a real viewport, so media queries evaluate properly and
+  overflow can be measured rather than guessed. At 320, 360, 390, 414 and
+  768px there is now no horizontal scroll and nothing escapes the viewport
+  except inside the deliberately scrollable tab strip. Inputs are 16px, which
+  is what stops iOS zooming when a field is focused. This has still never been
+  opened on an actual phone, and touch behaviour is untested.
+
+  The measurement found a real defect: grid and flex children default to
+  `min-width: auto`, so the cards refused to shrink below their content's
+  min-content width and forced a hard 422px floor — horizontal scroll at every
+  phone size. `.grid>*{min-width:0}` is the fix.
 - No vault has ever been opened against the deployed contracts. Every figure
   above was checked by simulation, which is not the same as having done it.
 - No liquidation or redemption interface. Both are permissionless and the Lens
