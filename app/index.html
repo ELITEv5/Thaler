@@ -225,7 +225,7 @@ footer b{color:var(--ink-dim);font-weight:500}
      <button data-r="200" aria-pressed="true"><em>200%</em>balanced</button>
      <button data-r="300" aria-pressed="false"><em>300%</em>cautious</button>
     </div>
-    <div class="field"><label>You must deposit <b data-max="affordable">what can I afford?</b></label>
+    <div class="field" id="plsWrap"><label><span id="plsLabel">You must deposit</span> <b data-max="affordable">what can I afford?</b></label>
      <div class="inp calc"><input id="i-pls" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>PLS</span></div></div>
     <p class="hint" id="haveHint" hidden></p>
     <p class="hint">Edit either box — the other follows. Deposit more than the minimum and your ratio rises.</p>
@@ -425,6 +425,16 @@ const $=s=>document.querySelector(s);
 const C=(a,abi,p)=>new E.Contract(a,abi,p||ro);
 let signer=null, me=null, tab="borrow", ratio=200n, S={}, lock=false, repayAll=false;
 const LABEL={borrow:"Deposit & borrow",deposit:"Deposit collateral",repay:"Repay THLR",withdraw:"Withdraw PLS",close:"Close vault"};
+/** The Borrow tab is one transaction or two depending on whether a deposit is
+ *  actually needed. Calling a plain mint "Deposit & borrow" is simply untrue,
+ *  and it made a working flow look broken. */
+function borrowLabel(){
+  const thlr=toWei($("#i-thlr")?.value), pls=toWei($("#i-pls")?.value)||0n;
+  if(!thlr||thlr===0n) return "Borrow THLR";
+  if(pls===0n) return "Borrow "+fTHLR(thlr);
+  if((S.col||0n)===0n) return "Deposit & borrow";
+  return "Add "+fPLS(pls)+" & borrow";
+}
 
 /* ── formatting: BigInt in, string out. Number only at render. ─────── */
 function fmt(v,dp=2){
@@ -689,8 +699,10 @@ function recalc(from){
   hint.hidden = have===0n;
   if(have>0n){
    const room=thlrFrom(have,ratio,px);
-   hint.textContent=`You already have ${fPLS(have)} locked. At ${ratio}% that covers `
-    +`${fTHLR(room>debt?room-debt:0n)} of borrowing with no further deposit.`;
+   hint.textContent=`You already have ${fPLS(have)} locked, covering `
+    +`${fTHLR(room>debt?room-debt:0n)} at ${ratio}% with no further deposit. `
+    +`The percentage is the MINIMUM you are choosing — borrow less than it allows `
+    +`and your actual ratio ends up higher, which is safer.`;
   }
  }
 }
@@ -723,9 +735,9 @@ function render(){
   const pls=toWei($("#i-pls").value)||0n;
   if(!thlr||thlr===0n){box.hidden=true;return;}
   newCol=col+pls; newDebt=debt+thlr; v=pls;
-  rows.push(pls>0n
-   ? `<div class="big"><span class="k">You lock</span><span class="v">${fPLS(pls)}</span></div>`
-   : `<div class="big"><span class="k">You lock</span><span class="v">nothing further</span></div>`);
+  // No row at all when nothing is deposited. "You lock: nothing further" is
+  // a line of text describing the absence of an action.
+  if(pls>0n) rows.push(`<div class="big"><span class="k">You lock</span><span class="v">${fPLS(pls)}</span></div>`);
   rows.push(`<div class="big"><span class="k">You receive</span><span class="v">${fTHLR(thlr)}</span></div>`);
   if(newDebt<MIN_DEBT) warn.push(["err",`Minimum debt is 5 THLR. Borrow at least ${fTHLR(MIN_DEBT-debt)}.`]);
   if(S.maxMint!==undefined&&debt===0n&&S.ceiling!==undefined&&S.totalDebt!==undefined&&S.totalDebt+thlr>S.ceiling)
@@ -766,6 +778,15 @@ function render(){
   warn.push(["err",`Ratio after would be ${fPct(r)}, under the 150% floor. This would be rejected.`]);
  box.hidden=false;
  box.innerHTML=rows.join("")+warn.map(w=>`<div class="msg ${w[0]}" style="margin:8px 0 0">${w[1]}</div>`).join("");
+ if(tab==="borrow"&&signer) $("#go").textContent=borrowLabel();
+ const pw=$("#plsWrap");
+ if(pw){
+  const need=toWei($("#i-pls").value)||0n;
+  const t=toWei($("#i-thlr").value);
+  pw.style.opacity=(t&&t>0n&&need===0n)?".45":"1";
+  const lab=$("#plsLabel");
+  if(lab) lab.textContent=(t&&t>0n&&need===0n)?"No further deposit needed":"You must deposit";
+ }
 }
 
 /* ── write ──────────────────────────────────────────────────────────── */
@@ -875,7 +896,7 @@ async function connect(){
   signer=await bp.getSigner(); me=await signer.getAddress();
   $("#connect").textContent=me.slice(0,6)+"…"+me.slice(-4);
   $("#netdot").className="dot live"; $("#nettxt").textContent="PulseChain";
-  $("#go").disabled=false; $("#go").textContent=LABEL[tab];
+  $("#go").disabled=false; $("#go").textContent=tab==="borrow"?borrowLabel():LABEL[tab];
   note(""); await refresh();
  }catch(e){ note("err",esc(reason(e))); }
 }
@@ -899,7 +920,7 @@ document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{
  tab=b.dataset.t; repayAll=false;
  document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute("aria-selected",String(x===b)));
  document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==tab);
- $("#go").textContent=signer?LABEL[tab]:"Connect wallet";
+ $("#go").textContent=signer?(tab==="borrow"?borrowLabel():LABEL[tab]):"Connect wallet";
  note(""); render();
 });
 document.querySelectorAll("#safety button").forEach(b=>b.onclick=()=>{

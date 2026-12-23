@@ -330,6 +330,32 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   T("no deposit transaction is sent", !depCall);
  }
 
+ console.log("\nTHE BUTTON MUST NAME THE TRANSACTION IT SENDS");
+ {
+  // already collateralised, no deposit required -> it is a mint, say so
+  const col=2000000n*U;
+  STATE.vaultInfo=()=>[col,0n,(1n<<255n),0n,0n,0n,false];
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  const bt=document.querySelectorAll("[role=tab]").find(b=>b.dataset.t==="borrow");
+  if(bt&&bt.onclick) bt.onclick();
+  const s155=document.querySelectorAll("#safety button").find(b=>b.dataset.r==="155");
+  if(s155&&s155.onclick) s155.onclick();
+  $("#i-thlr").value="6";
+  if($("#i-thlr").oninput) $("#i-thlr").oninput();
+  await tick();
+  const l1=$("#go").textContent;
+  T("no deposit -> the button says Borrow, not Deposit", /^Borrow/.test(l1), `"${l1}"`);
+  T("the deposit field is relabelled", /No further deposit needed/.test($("#plsLabel").textContent||""));
+
+  // now ask for more than the collateral covers -> a deposit IS required
+  $("#i-thlr").value="60";
+  if($("#i-thlr").oninput) $("#i-thlr").oninput();
+  await tick();
+  const l2=$("#go").textContent;
+  T("a real deposit -> the button says so", /Add .* & borrow|Deposit & borrow/.test(l2), `"${l2}"`);
+ }
+
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));
  process.exit(fail?1:0);
 })();
