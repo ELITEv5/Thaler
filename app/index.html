@@ -61,6 +61,10 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .row .k{color:var(--ink-dim);font-size:13.5px}
 .row .v{font-size:14px}
 .hint{color:var(--ink-faint);font-size:12.5px;line-height:1.55}
+.lead{color:var(--ink-dim);font-size:13.5px;line-height:1.55;margin:-4px 0 2px}
+.out .big{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);margin-bottom:4px}
+.out .big .k{color:var(--ink-dim);font-size:13px}
+.out .big .v{font:500 19px/1 var(--mono);color:var(--ink)}
 
 /* ── price strip ────────────────────────── */
 .strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:14px 0 0}
@@ -158,44 +162,52 @@ footer b{color:var(--ink-dim);font-weight:500}
   <div class="card">
    <h2>Act</h2>
    <div class="tabs" role="tablist">
-    <button role="tab" aria-selected="true"  data-t="deposit">Deposit</button>
-    <button role="tab" aria-selected="false" data-t="borrow">Borrow</button>
+    <button role="tab" aria-selected="true"  data-t="open">Borrow</button>
+    <button role="tab" aria-selected="false" data-t="deposit">Add</button>
+    <button role="tab" aria-selected="false" data-t="borrow">Mint</button>
     <button role="tab" aria-selected="false" data-t="repay">Repay</button>
     <button role="tab" aria-selected="false" data-t="withdraw">Withdraw</button>
     <button role="tab" aria-selected="false" data-t="close">Close</button>
    </div>
 
-   <div data-p="deposit">
-    <div class="field"><label>Amount <b data-max="pls">max</b></label>
+   <div data-p="open">
+    <p class="lead">Lock PLS and receive THLR in a single transaction, at a 155% ratio.</p>
+    <div class="field"><label>You deposit <b data-max="pls">max</b></label>
+     <div class="inp"><input id="i-open" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>PLS</span></div></div>
+   </div>
+
+   <div data-p="deposit" hidden>
+    <p class="lead">Add collateral without borrowing. This raises your ratio and your borrowing room.</p>
+    <div class="field"><label>You deposit <b data-max="pls">max</b></label>
      <div class="inp"><input id="i-deposit" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>PLS</span></div></div>
-    <p class="hint">Locks PLS as collateral without borrowing. Collateral deposits are uncapped — only THLR creation is.</p>
    </div>
 
    <div data-p="borrow" hidden>
-    <div class="field"><label>Amount <b data-max="mint">max</b></label>
+    <p class="lead">Borrow against collateral you have already deposited. Minimum debt is 5 THLR.</p>
+    <div class="field"><label>You borrow <b data-max="mint">max</b></label>
      <div class="inp"><input id="i-borrow" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>THLR</span></div></div>
-    <p class="hint">Minimum debt is 5 THLR. A vault either carries none or carries at least that.</p>
    </div>
 
    <div data-p="repay" hidden>
-    <div class="field"><label>Amount <b data-max="debt">max</b></label>
+    <p class="lead">Burn THLR to reduce your debt. Cannot leave less than 5 THLR outstanding &mdash; use Close for the rest.</p>
+    <div class="field"><label>You repay <b data-max="debt">max</b></label>
      <div class="inp"><input id="i-repay" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>THLR</span></div></div>
-    <p class="hint">Partial repayment cannot leave less than 5 THLR outstanding. To clear the rest, use Close.</p>
    </div>
 
    <div data-p="withdraw" hidden>
-    <div class="field"><label>Amount <b data-max="col">max</b></label>
+    <p class="lead">Take collateral back out, down to a 150% ratio. Blocked for five minutes after any deposit.</p>
+    <div class="field"><label>You withdraw <b data-max="col">max</b></label>
      <div class="inp"><input id="i-withdraw" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>PLS</span></div></div>
-    <p class="hint">Blocked for five minutes after any deposit, and only down to the 150% ratio.</p>
    </div>
 
    <div data-p="close" hidden>
-    <p class="hint">Repays the whole debt and returns all collateral in one transaction. Requires a THLR balance at least equal to the debt, plus a small allowance buffer for interest accruing between approval and execution.</p>
+    <p class="lead">Repay the whole debt and take back all collateral in one transaction. You need THLR at least equal to your debt.</p>
    </div>
 
    <div id="preview" class="out" hidden></div>
    <div id="msg"></div>
    <button class="btn primary" id="go" style="width:100%" disabled>Connect wallet</button>
+   <p class="hint" id="walletbal" style="margin-top:10px;text-align:center"></p>
   </div>
  </div>
 
@@ -258,6 +270,7 @@ const Z = "0x0000000000000000000000000000000000000000";
 const ABI = {
   vault:[
    "function depositPLS(address,address) payable",
+   "function depositAndMintPLS(address,address) payable",
    "function mint(uint256,address,address)",
    "function repay(uint256,address,address)",
    "function withdrawPLS(uint256,address,address)",
@@ -291,8 +304,11 @@ const ABI = {
 };
 
 const ro = new E.JsonRpcProvider(RPC, {chainId:369, name:"pulsechain"});
-let signer=null, me=null, tab="deposit", S={};
+let signer=null, me=null, tab="open", S={};
+// PLS kept back so a max deposit still leaves gas for the transaction itself.
+const GAS_RESERVE = 20000n*(10n**18n);
 const $ = s=>document.querySelector(s);
+const LABEL={open:"Deposit & borrow",deposit:"Deposit collateral",borrow:"Borrow THLR",repay:"Repay THLR",withdraw:"Withdraw PLS",close:"Close vault"};
 const C = (a,abi,p)=>new E.Contract(a,abi,p||ro);
 
 /* ── formatting (BigInt only; never parse amounts as float) ─────────── */
@@ -382,12 +398,15 @@ async function refresh(){
 
 async function refreshMe(){
   const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault), thlr=C(A.thlr,ABI.thlr);
-  const [vi, mm, bal, spMine, spGain] = await Promise.all([
+  const [vi, mm, bal, spMine, spGain, native] = await Promise.all([
     lens.vaultInfo(me), lens.maxMint(me), thlr.balanceOf(me),
     vault.getCompoundedStabilityDeposit(me).catch(()=>0n),
     vault.getDepositorCollateralGain(me).catch(()=>0n),
+    ro.getBalance(me),
   ]);
-  S.col=vi[0]; S.debt=vi[1]; S.cr=vi[2]; S.maxMint=mm; S.bal=bal; S.spMine=spMine;
+  S.col=vi[0]; S.debt=vi[1]; S.cr=vi[2]; S.maxMint=mm; S.bal=bal; S.spMine=spMine; S.native=native;
+  S.maxPls = native>GAS_RESERVE ? native-GAS_RESERVE : 0n;
+  $("#walletbal").textContent = `wallet: ${fPLS(native)}  \u00b7  ${fTHLR(bal)}`;
   $("#nopos").hidden = true; $("#pos").hidden = false;
 
   const cr = vi[2], inf = cr>=MAXU/2n;
@@ -421,29 +440,65 @@ async function refreshMe(){
 /* ── preview: states the exact consequence before you sign ─────────── */
 function renderPreview(){
   const box=$("#preview");
-  if(!me||S.col===undefined){box.hidden=true;return;}
-  const v = toWei($("#i-"+tab)?.value);
+  // The math works with no wallet connected: an unconnected visitor is just
+  // a vault with no collateral and no debt, and seeing the numbers before
+  // connecting is the whole point.
+  const price=S.price||0n;
+  let col=S.col||0n, debt=S.debt||0n, give="", get="";
+
   if(tab==="close"){
-    box.hidden = !(S.debt>0n);
-    if(S.debt>0n) box.innerHTML =
-      `<div class="row"><span class="k">Burns</span><span class="num">${fTHLR(S.debt)}</span></div>`+
-      `<div class="row"><span class="k">Returns</span><span class="num">${fPLS(S.col)}</span></div>`;
+    if(!me||!S.debt||S.debt===0n){ box.hidden=true; return; }
+    box.hidden=false;
+    box.innerHTML =
+      `<div class="big"><span class="k">You burn</span><span class="v">${fTHLR(S.debt)}</span></div>`+
+      `<div class="big"><span class="k">You receive</span><span class="v">${fPLS(S.col)}</span></div>`+
+      `<div class="row"><span class="k">THLR balance</span><span class="num">${fTHLR(S.bal)}</span></div>`+
+      (S.bal<S.debt?`<div class="row"><span class="k" style="color:var(--bad)">Short by</span><span class="num" style="color:var(--bad)">${fTHLR(S.debt-S.bal)}</span></div>`:"");
     return;
   }
-  if(!v||v===0n){box.hidden=true;return;}
-  let col=S.col||0n, debt=S.debt||0n;
-  if(tab==="deposit") col+=v; else if(tab==="withdraw") col-=v;
-  else if(tab==="borrow") debt+=v; else if(tab==="repay") debt-=v;
-  if(col<0n||debt<0n){box.hidden=true;return;}
-  const price=S.price||0n;
-  // ratio = collateral * price * 100 / (1e18 * debt), all BigInt, no float anywhere.
+
+  const v = toWei($("#i-"+tab)?.value);
+  if(v===null||v===0n){box.hidden=true;return;}
+
+  if(tab==="open"){
+    // depositAndMintPLS targets AUTO_MINT_RATIO = 155%.
+    if(price===0n){box.hidden=true;return;}
+    const usd = (v*price)/U;            // collateral value, 1e18 USD
+    const mintAmt = (usd*100n)/155n;    // exactly what the contract computes
+    col+=v; debt+=mintAmt;
+    give = fPLS(v); get = fTHLR(mintAmt);
+    if(mintAmt===0n){
+      box.hidden=false;
+      box.innerHTML=`<div class="msg err" style="margin:0">Too small to mint anything. Deposit more PLS.</div>`;
+      return;
+    }
+  }
+  else if(tab==="deposit"){ col+=v; give=fPLS(v); get="\u2014"; }
+  else if(tab==="borrow"){  debt+=v; give="\u2014"; get=fTHLR(v); }
+  else if(tab==="repay"){   debt = debt>v?debt-v:0n; give=fTHLR(v); get="\u2014"; }
+  else if(tab==="withdraw"){ if(v>col){box.hidden=true;return;} col-=v; give="\u2014"; get=fPLS(v); }
+
   const after = (price>0n && debt>0n) ? (col*price*100n)/(U*debt) : null;
-  box.hidden=false;
-  box.innerHTML =
-   `<div class="row"><span class="k">Collateral after</span><span class="num">${fPLS(col)}</span></div>`+
-   `<div class="row"><span class="k">Debt after</span><span class="num">${fTHLR(debt)}</span></div>`+
-   `<div class="row"><span class="k">Ratio after</span><span class="num">${debt===0n?"∞":after+"%"}</span></div>`+
-   (debt>0n&&col>0n?`<div class="row"><span class="k">Liquidation price after</span><span class="num">${fUSD(debt*110n*U/(col*100n))}</span></div>`:"");
+  const liq   = (col>0n && debt>0n) ? debt*110n*U/(col*100n) : null;
+  const rows = [];
+  if(give!=="\u2014") rows.push(`<div class="big"><span class="k">You deposit</span><span class="v">${give}</span></div>`);
+  if(get!=="\u2014")  rows.push(`<div class="big"><span class="k">You receive</span><span class="v">${get}</span></div>`);
+  rows.push(`<div class="row"><span class="k">Collateral after</span><span class="num">${fPLS(col)}</span></div>`);
+  rows.push(`<div class="row"><span class="k">Debt after</span><span class="num">${fTHLR(debt)}</span></div>`);
+  rows.push(`<div class="row"><span class="k">Ratio after</span><span class="num">${after===null?"\u221E":after+"%"}</span></div>`);
+  if(liq) rows.push(`<div class="row"><span class="k">Liquidation price after</span><span class="num">${fUSD(liq)}</span></div>`);
+
+  // Warn about the gates the contract will actually enforce.
+  if(debt>0n && debt<5n*U)
+    rows.push(`<div class="msg err" style="margin:8px 0 0">Below the 5 THLR minimum debt. This would revert.</div>`);
+  else if(after!==null && after<150n && (tab==="open"||tab==="borrow"||tab==="withdraw"))
+    rows.push(`<div class="msg err" style="margin:8px 0 0">Ratio after is ${after}%, under the 150% floor. This would revert.</div>`);
+  if(tab==="open"||tab==="deposit"){
+    const need = v + GAS_RESERVE/4n;
+    if(S.native!==undefined && need>S.native)
+      rows.push(`<div class="msg err" style="margin:8px 0 0">More than your wallet holds, once gas is allowed for.</div>`);
+  }
+  box.hidden=false; box.innerHTML = rows.join("");
 }
 
 /* ── write ─────────────────────────────────────────────────────────── */
@@ -486,6 +541,7 @@ async function act(){
   }
   if(v===null) return note("err","Enter a valid amount.");
   if(v===0n)   return note("err","Amount must be above zero.");
+  if(tab==="open")     return send("Borrow",  V.depositAndMintPLS.bind(V,Z,Z), v);
   if(tab==="deposit")  return send("Deposit", V.depositPLS.bind(V,Z,Z), v);
   if(tab==="borrow")   return send("Borrow",  V.mint.bind(V,v,Z,Z));
   if(tab==="withdraw") return send("Withdraw",V.withdrawPLS.bind(V,v,Z,Z));
@@ -519,7 +575,7 @@ async function connect(){
     signer = await bp.getSigner(); me = await signer.getAddress();
     $("#connect").textContent = me.slice(0,6)+"…"+me.slice(-4);
     $("#netdot").className="dot live"; $("#nettxt").textContent="PulseChain";
-    $("#go").disabled=false; $("#go").textContent="Review";
+    $("#go").disabled=false; $("#go").textContent=LABEL[tab];
     note("");
     await refresh();
   }catch(e){ note("err",esc(reason(e))); }
@@ -539,14 +595,20 @@ document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{
   tab=b.dataset.t;
   document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute("aria-selected",String(x===b)));
   document.querySelectorAll('[data-p]').forEach(p=>p.hidden = p.dataset.p!==tab);
-  $("#go").textContent = {deposit:"Deposit",borrow:"Borrow",repay:"Repay",withdraw:"Withdraw",close:"Close vault"}[tab];
+  $("#go").textContent = LABEL[tab];
   note(""); renderPreview();
 });
 document.querySelectorAll("input[id^=i-]").forEach(i=>i.oninput=renderPreview);
 document.querySelectorAll("[data-max]").forEach(b=>b.onclick=()=>{
-  const m={pls:null,mint:S.maxMint,debt:S.debt,col:S.col,sp:S.bal}[b.dataset.max];
-  const t={mint:"#i-borrow",debt:"#i-repay",col:"#i-withdraw",sp:"#i-sp"}[b.dataset.max];
-  if(m!==undefined&&m!==null&&t){ $(t).value=E.formatUnits(m,18); renderPreview(); }
+  if(!me) return note("err","Connect a wallet first.");
+  const kind=b.dataset.max;
+  // "pls" is the wallet's native balance less a gas reserve, and it fills
+  // whichever PLS field is currently open.
+  const m={pls:S.maxPls,mint:S.maxMint,debt:S.debt,col:S.col,sp:S.bal}[kind];
+  const t={pls:"#i-"+tab,mint:"#i-borrow",debt:"#i-repay",col:"#i-withdraw",sp:"#i-sp"}[kind];
+  if(m===undefined||m===null||!$(t)) return;
+  if(m===0n) return note("err",kind==="pls"?"Not enough PLS to deposit after leaving gas.":"Nothing available.");
+  $(t).value=E.formatUnits(m,18); note(""); renderPreview();
 });
 $("#addrs").textContent =
   `THLR ${A.thlr} · Vault ${A.vault} · Oracle ${A.oracle} · Lens ${A.lens} · SortedVaults ${A.sorted}`;

@@ -33,6 +33,21 @@ failure mode and buy nothing.
 plus 0.1% + 1e-6 THLR, because interest accrues between approval and
 execution. That buffer is an allowance ceiling, not an extra payment.
 
+**Deposit-and-borrow is one transaction.** `depositAndMintPLS` locks PLS and
+mints THLR at `AUTO_MINT_RATIO` (155%) in a single call, and the Borrow tab
+computes the exact amount the contract will mint &mdash; `collateralUSD * 100 / 155`
+&mdash; so the figure on screen is the figure you get, not an estimate.
+
+**The preview states the consequence before a wallet is connected.** An
+unconnected visitor is a vault with no collateral and no debt, so the maths
+still runs. Seeing what 2,000,000 PLS returns should not require connecting.
+
+**Preview warns on the gates the contract enforces**, before you spend gas:
+debt under `MIN_DEBT`, ratio under the 150% floor, and deposits larger than
+the wallet holds once gas is allowed for. Each was checked against a live
+`eth_call` &mdash; a 300,000 PLS deposit reverts with `DebtBelowMinimum()`
+(`0xcbcb2256`) and the UI says so first.
+
 **The poke button is a first-class control, not a utility.** Thaler ships with
 no keeper by decision. If the oracle is stale, minting stops until somebody
 pokes it, so the price age and the cooldown are on screen at all times.
@@ -57,6 +72,8 @@ All five are verified `exact_match` on Sourcify.
   be inlined; a CDN script tag is a dependency on a server that can be blocked.
 - **Mobile layout is unverified.** The grid collapses below 900px and the tab
   strip scrolls horizontally, but it has not been looked at on a real phone.
+- No vault has ever been opened against the deployed contracts. Every figure
+  above was checked by simulation, which is not the same as having done it.
 - No liquidation or redemption interface. Both are permissionless and the Lens
   exposes `riskiestVaults` and `redemptionPlan` for them.
 - No surplus-claim button (`claimCollateralSurplus`).
