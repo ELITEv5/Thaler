@@ -510,12 +510,18 @@ function depositToHealth(col,debt,px){
 
 /* ── MIN_DEBT after share rounding ───────────────────────────────────
    ThalerVault stores debt as SHARES and _sharesForDebt floors, so the debt
-   that ends up existing is floor(floor(amount*1e18/index)*index/1e18). Once
-   the index has grown past 1.0 -- which happens with the first second of
-   interest -- a mint of exactly MIN_DEBT lands ONE WEI under it and the check
-   that exists to prevent dust positions rejects it. The contract says so at
-   ThalerVault.sol:1045. An interface that prints "minimum 5 THLR" and then
-   fails on 5 THLR is repeating a known trap, so compute the real floor. */
+   that ends up existing is floor(floor(amount*1e18/index)*index/1e18).
+
+   That equals the amount asked for only when the first floor is exact, which
+   means a mint of exactly MIN_DEBT succeeds IF AND ONLY IF the index divides
+   MIN_DEBT*1e18 = 5e36 evenly. True at index 1.0, and at exact fractions like
+   1.25 and 2.0; false for essentially every index interest actually produces
+   (0 of 200,000 sampled indices in [1.0, 1.1) divided it). So it is not that
+   any index above 1.0 fails -- it is that almost all of them do, and the
+   contract rejects the result at ThalerVault.sol:1045.
+
+   Hence: never print the constant, always compute the floor from the live
+   index. */
 const sharesFor =(amt,idx)=> (amt*U)/idx;
 const realizedOf=(sh ,idx)=> (sh*idx)/U;
 function minBorrowFor(haveShares,idx){
@@ -775,7 +781,7 @@ function render(){
     // The true floor is 5 THLR plus a wei, which nobody can type. Round the
     // suggestion up to six decimals so it is a number a person can use.
     const usable=quant(need,6,true);
-    warn.push(["err",`Minimum debt is 5 THLR, and the contract stores debt as shares that round <b>down</b> — so a mint of exactly 5 lands one wei short and is rejected. Borrow <b>${usable}</b> or more. <a href="#" id="fixMin" style="color:inherit">Use ${usable}</a>`]);
+    warn.push(["err",`Minimum debt is 5 THLR, and the contract stores debt as shares that round <b>down</b> — at today's index that makes a mint of exactly 5 land one wei short, so it is rejected. Borrow <b>${usable}</b> or more. <a href="#" id="fixMin" style="color:inherit">Use ${usable}</a>`]);
    }
   }
   if(S.maxMint!==undefined&&debt===0n&&S.ceiling!==undefined&&S.totalDebt!==undefined&&S.totalDebt+thlr>S.ceiling)

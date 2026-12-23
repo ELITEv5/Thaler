@@ -350,7 +350,7 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   if($("#i-thlr").oninput) $("#i-thlr").oninput();
   await tick();
   const box=$("#preview").innerHTML||"";
-  T("exactly 5 THLR is flagged before sending", /lands one wei short/.test(box),
+  T("exactly 5 THLR is flagged before sending", /one wei short/.test(box),
     box.replace(/<[^>]+>/g,"").slice(-96));
   const sug=/Borrow <b>([0-9.]+)<\/b>/.exec(box);
   T("a typeable alternative is offered", !!sug, sug?sug[1]:"");
@@ -365,7 +365,7 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   $("#i-thlr").value="6";
   if($("#i-thlr").oninput) $("#i-thlr").oninput();
   await tick();
-  T("6 THLR is not flagged", !/lands one wei short/.test($("#preview").innerHTML||""));
+  T("6 THLR is not flagged", !/one wei short/.test($("#preview").innerHTML||""));
  }
 
  console.log("\nTHE BUTTON MUST NAME THE TRANSACTION IT SENDS");

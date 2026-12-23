@@ -231,3 +231,28 @@ Each one means something different and each is derived, not guessed:
 | max safe withdraw | `col - ceil(debt * 150 / price)` | the most that still clears the floor |
 | all of it (repay) | the debt, sent with a buffer | `repay` caps at the real debt, so overshooting is safe and absorbs interest |
 | balance / deposited | THLR held / THLR in the pool | the Stability Pool field serves both buttons, so it needs both |
+
+## The minimum borrow is computed, never printed
+
+`MIN_DEBT` is 5 THLR, but that constant is not the number to put on screen.
+`ThalerVault` stores debt as shares and `_sharesForDebt` floors, so the debt
+that ends up existing is
+
+```
+floor(floor(amount * 1e18 / debtIndex) * debtIndex / 1e18)
+```
+
+which equals `amount` only when the first floor is exact. A mint of exactly
+`MIN_DEBT` therefore succeeds **if and only if `debtIndex` divides
+`MIN_DEBT * 1e18` = 5e36 evenly** — true at index 1.0, and at exact fractions
+such as 1.25 and 2.0, false for essentially every index that real interest
+produces. Sampling 200,000 random indices in [1.0, 1.1) found none that
+divided it.
+
+So it is not that every index above 1.0 fails; it is that almost all of them
+do. Confirmed against the deployed contract at index `1.000002368721461187`:
+`mint(5e18)` reverts `DebtBelowMinimum`, `mint(5e18 + 1)` succeeds.
+
+The page reads `debtIndex()` and computes the floor. Because the true minimum
+is 5 THLR plus a wei — nineteen significant figures, unusable — the suggestion
+rounds up to six decimals and comes with a link that fills it in.
