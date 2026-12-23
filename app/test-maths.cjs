@@ -66,11 +66,16 @@ for(const t of [5n,100n,5000n]) for(const r of [155n,200n,300n])
   T(`${t} THLR @ ${r}%`, isSafeAt(f.plsNeeded(t*U,r,PX),t*U,PX));
 
 console.log("\nSHIPPED HANDLERS -- guards present in the page source");
-T("repay-all is tracked by a flag, not inferred", /repayAll\s*\|\|/.test(src));
+// Repay-all is NOT grepped here. A grep for /repayAll \|\|/ matched the
+// preview while act() still shipped `v >= S.debt`, so this file reported a
+// fix that was not connected to the transaction. test-handlers.cjs asserts
+// the argument that actually reaches repay(); that is the real check.
 T("typing in the repay box clears the flag", /repayAll=false;\s*render\(\)/.test(src));
+T("price uses peekPriceView, not lastPrice alone", /peek&&peek\[0\]>0n/.test(src));
+T("liquidation reads its own price branch", /getLiquidationPrice/.test(src));
 T("close permits a debt-free vault", /S\.debt\|\|S\.debt===0n\)&&\(!S\.col/.test(src));
 T("close skips approval when there is no debt", /if\(S\.debt&&S\.debt>0n\)\{/.test(src));
-T("price mirrors _conservativePrice", /pk\[1\]!==0n && pk\[1\]<pk\[0\]/.test(src));
+T("price mirrors _conservativePrice", /pk\[1\]!==0n && pk\[1\]<base/.test(src));
 T("withdraw keeps an interest margin", /MARGIN_BPS/.test(src) && f.MARGIN_BPS>0n);
 
 console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"all checks pass against the shipped page"));

@@ -101,7 +101,7 @@ version verified writes with `cast` instead, and so missed that
 `Function.prototype.bind` strips the properties ethers attaches to contract
 methods -- which had broken every write path in the application.
 
-Run both with `node app/test-maths.cjs` and `node app/test-methods.cjs`
+Run `node app/test-maths.cjs`, `node app/test-methods.cjs` and `node app/test-handlers.cjs`
 (the second needs `ethers`; it skips cleanly if absent, and the vendored
 bundle is gitignored).
 
@@ -113,6 +113,32 @@ it was written to find. It also greps the shipped handlers for the specific
 guards below, which is how the debt-free-close fix was caught having been
 applied to the preview but not to the handler.
 
+## test-handlers.cjs, and why grepping was not enough
+
+`test-maths.cjs` grepped the page for `repayAll ||` and passed. It matched the
+**preview**, while `act()` still shipped `v >= S.debt` and submitted a short
+repayment. The fix was reported as done and was not connected to the
+transaction at all.
+
+`test-handlers.cjs` runs the page's real script against a DOM built **from the
+actual markup**, connects a mock wallet, clicks the controls, and asserts the
+arguments that reach the contract:
+
+```
+Max writes a rounded figure short of the debt   box="5" debt=5.000000123456789
+amount sent covers the whole debt               sent=5.005001123580245789
+no sub-minimum remainder is left                (clears it)
+a typed partial repayment is not inflated       sent=1
+```
+
+Disconnecting the flag again makes it fail with `sent=5`, `remainder=
+0.000000123456789` — while `test-maths` and `test-methods` both stay green.
+That is the measurement of what the other two cannot see.
+
+Because the DOM comes from the markup, an id the script talks to but the page
+never renders fails here too. `#pricewarn` was exactly that: referenced in
+JavaScript, absent from the HTML, so the warning could never have appeared.
+
 ## Four things a review caught after the first pass
 
 **Repay-all is tracked, not inferred.** The Max button writes a 6-decimal
@@ -123,17 +149,24 @@ a sub-minimum remainder and reverted. A flag now records the intent, and
 typing in the box clears it.
 
 **The price matches `_conservativePrice`.** Borrowing and withdrawal use
-`min(safeMintPrice, pendingTarget)`. Reading `committed` alone overstates
-borrowing room and withdrawal limits whenever a lower target is pending, which
-is precisely when being wrong is expensive. The page now takes the lower of
-the two and says so on screen when they differ.
+`min(_safeMintPrice(), pendingTarget)`. `_safeMintPrice()` advances the oracle,
+so its read-only mirror is `peekPriceView()`, not `lastPrice()` — `committed`
+is only the same number while nothing is pending and no fallback is in play.
+The page reads `peekPriceView()`, takes the lower of it and any pending target,
+and says on screen when that differs from the headline price. Liquidation reads
+its own branch through `getLiquidationPrice()`, which may be spot, because the
+ratio that decides whether you are liquidatable is measured there and not at
+the mint price.
 
 **Max withdraw keeps a margin.** Ceiling rounding makes the snapshot exact; it
 does not keep it valid until the transaction mines. Debt accrues continuously,
 so a withdrawal computed to land on exactly 150% is already under it by the
-next block. `MARGIN_BPS` is 20 (0.20%, about 18 hours of interest), and the
-test asserts the position still satisfies the contract after 12 seconds, an
-hour and twelve hours of accrual.
+next block. `MARGIN_BPS` is 20 — 0.20% of the debt, which at 1% a year is about **73
+days** of accrual, not the 18 hours an earlier version of this file claimed.
+That is deliberately far more than any transaction needs: the cost of the
+margin is a sliver of collateral left behind, and the cost of being short is a
+revert. The test asserts the contract's predicate still holds after 12
+seconds, an hour and twelve hours.
 
 **Close works on a debt-free vault.** `closeVault()` reverts only when
 collateral *and* debt are both zero, so a position with collateral and no debt

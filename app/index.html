@@ -110,6 +110,7 @@ footer b{color:var(--ink-dim);font-weight:500}
   <div class="px"><span id="mintstate">—</span></div>
   <button class="btn sm" id="poke" disabled>Poke oracle</button>
  </div>
+ <div id="pricewarn" class="msg warn" hidden></div>
  <p class="hint" style="margin-top:10px">Thaler has no keeper. The price only moves when somebody calls <code>poke()</code> — anyone may, once every 30 minutes. If minting ever stops because the price went stale, poking it starts it again.</p>
 
  <div class="grid side">
@@ -355,7 +356,9 @@ const ABI={
   "function repayToHealth(address) view returns (uint256)",
   "function pokeStatus() view returns (uint256,uint256,uint256,bool,uint256,uint256,uint256,bool)",
   "function borrowerCount() view returns (uint256)"],
- oracle:["function poke()"],
+ oracle:["function poke()",
+  "function peekPriceView() view returns (uint256,uint256)",
+  "function getLiquidationPrice() view returns (uint256,bool)"],
  thlr:["function balanceOf(address) view returns (uint256)","function totalSupply() view returns (uint256)",
   "function approve(address,uint256) returns (bool)","function allowance(address,address) view returns (uint256)"]};
 for(const k of Object.keys(ABI)) ABI[k]=ABI[k].concat(ERRORS);
@@ -440,9 +443,12 @@ const needFor=(debt,pct,px)=> px===0n ? 0n : ceilDiv(debt*pct*U, 100n*px);
  *  Ceiling rounding makes the SNAPSHOT exact; it does not keep it valid until
  *  the transaction mines. Debt accrues 1%/yr continuously, so a withdrawal
  *  computed to land on exactly 150% is already under it by the next block.
- *  The requirement is therefore computed against debt plus MARGIN_BPS, which
- *  is why this is "max safe" and not "the exact maximum". */
-const MARGIN_BPS=20n;   // 0.20% -- roughly 18 hours of interest at 1%/yr
+ *  The requirement is therefore computed against debt plus MARGIN_BPS. At 1%
+ *  a year that 0.20% is about 73 days of accrual, which is deliberately far
+ *  more than any transaction needs: the cost is leaving a sliver of
+ *  collateral behind, and the cost of being short is a revert. This is why it
+ *  is labelled "max safe" and not "the exact maximum". */
+const MARGIN_BPS=20n;   // 0.20% of debt = ~73 days of interest at 1%/yr
 function freeCollateral(col,debt,px){
   if(debt===0n) return col;
   if(px===0n) return 0n;
@@ -476,20 +482,30 @@ function reason(e){
 async function refresh(){
  try{
   const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault), thlr=C(A.thlr,ABI.thlr);
-  const [pk,supply,td,tc,ceil,safe,n,spTot]=await Promise.all([
+  const orc=C(A.oracle,ABI.oracle);
+  const [pk,supply,td,tc,ceil,safe,n,spTot,peek,liq]=await Promise.all([
    lens.pokeStatus(), thlr.totalSupply(), vault.totalDebt(), vault.totalCollateral(),
-   vault.effectiveDebtCeiling(), vault.isUXSafe(), lens.borrowerCount(), vault.totalStabilityDeposits()]);
-  // ThalerVault._conservativePrice() is min(safeMintPrice, pendingTarget).
-  // Using `committed` alone overstates borrowing room and withdrawal limits
-  // whenever a lower target is pending, which is exactly when it matters.
+   vault.effectiveDebtCeiling(), vault.isUXSafe(), lens.borrowerCount(), vault.totalStabilityDeposits(),
+   orc.peekPriceView().catch(()=>[0n,0n]), orc.getLiquidationPrice().catch(()=>[0n,false])]);
+  // ThalerVault._conservativePrice() is min(_safeMintPrice(), pendingTarget).
+  // _safeMintPrice() advances the oracle, so its read-only mirror is
+  // peekPriceView(), NOT lastPrice(): `committed` is only the same number
+  // while nothing is pending and no fallback is in play.
   S.committed=pk[0]; S.target=pk[1];
-  S.price=(pk[1]!==0n && pk[1]<pk[0]) ? pk[1] : pk[0];
-  S.pending=(pk[1]!==0n && pk[1]<pk[0]);
+  const base=(peek&&peek[0]>0n)?peek[0]:pk[0];
+  S.price=(pk[1]!==0n && pk[1]<base) ? pk[1] : base;
+  S.pending=(S.price!==pk[0]);
+  // Liquidation reads its OWN branch, which may be spot. The ratio that
+  // decides whether you are liquidatable is measured at THIS price, not the
+  // conservative one, so the warning has to use it or it will say "safe"
+  // while a liquidator is being paid to disagree.
+  S.liqPrice=(liq&&liq[0]>0n)?liq[0]:S.price;
+  S.liqIsSpot=!!(liq&&liq[1]);
   S.safe=safe; S.ceiling=ceil; S.totalDebt=td;
   $("#price").textContent=fUSD(pk[0],9);
   const pw=$("#pricewarn");
   if(pw){ pw.hidden=!S.pending;
-    if(S.pending) pw.textContent="A lower price of "+fUSD(pk[1],9)+" is pending, and the contract uses it for borrowing and withdrawal. Figures below use that lower price."; }
+    if(S.pending) pw.textContent="Borrowing and withdrawal are priced at "+fUSD(S.price,9)+" right now, not the "+fUSD(pk[0],9)+" shown above. Every figure below uses the lower one, as the contract does."; }
   $("#age").textContent=fDur(pk[2]);
   const ms=$("#mintstate");
   ms.textContent=safe?"borrowing open":"borrowing paused — price stale";
@@ -561,7 +577,11 @@ async function refreshMe(){
   $("#colusd").textContent=fUSD(usdOf(vi[0],S.price||0n),2);
   $("#debt").textContent=fTHLR(vi[1]);
   const lp=liqPxOf(vi[0],vi[1]);
-  $("#liqpx").textContent=lp?fUSD(lp,9):"—";
+  // Compare against the LIQUIDATION price branch, not the mint price.
+  const lq=S.liqPrice||S.price||0n;
+  $("#liqpx").textContent=lp
+    ? fUSD(lp,9)+(lq>0n&&lp>=lq?"  \u2014 reached":"")
+    : "—";
   $("#maxmint").textContent=fTHLR(mm);
   $("#freecol").textContent=fPLS(S.free);
  }
@@ -727,7 +747,10 @@ async function act(){
  if(tab==="repay"){
   // repay() caps at the real debt, so sending a touch more absorbs interest
   // accrued between reading and mining without ever overpaying.
-  const full=S.debt&&v>=S.debt;
+  // Tracked, never inferred. The Max box holds a 6dp rounding of the debt,
+  // which is strictly LESS than the debt whenever it has a seventh decimal,
+  // so `v >= S.debt` is false exactly when the buffer is needed.
+  const full=repayAll||(S.debt&&v>=S.debt);
   const amt=full?S.debt+S.debt/1000n+1000000000000n:v;
   if(!await ensureAllowance(amt)) return;
   return send("Repay",V,"repay",[amt,Z,Z]);
