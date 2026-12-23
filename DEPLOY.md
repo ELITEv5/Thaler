@@ -433,10 +433,24 @@ The window exists to be used, not waited out.
    vault one closed cleanly after receiving 0.1 THLR from vault two, with all
    2,000,000 PLS of collateral returned.
 
-   The genuinely last borrower can never fully close. They can repay toward
-   `MIN_DEBT` and withdraw collateral down to 150%, but a residue stays
-   locked. That is inherent to an interest-bearing CDP and is worth saying
-   out loud rather than discovering.
+   **The last borrower can never close, and this is now measured rather than
+   predicted.** Closing the first vault made the second one last, and its
+   owner then held *every THLR in existence* — 6,000,000,171,232,394,013
+   wei, exactly `totalSupply()` — against a debt 285,387,323,341 wei larger.
+   Holding the entire money supply is not enough, because `closeVault` mints
+   the final slice of interest to the pool or the buffer on its way past, and
+   never to the wallet it then debits.
+
+   So a deployment's last open vault stays open. Its owner can repay toward
+   `MIN_DEBT` and withdraw collateral down to 150%, recovering most of it —
+   on these numbers, 899,085 of 2,405,184 PLS — and the remainder stays
+   locked against a debt that cannot be cleared until somebody else holds
+   THLR to sell them.
+
+   None of this harms anyone: the position stays healthy, liquidation is
+   permissionless, and the collateral above 150% is always withdrawable. But
+   it means **"I can get my money out" is only true while another borrower
+   exists**, and anyone told otherwise has been misled.
 2. Exercise the Stability Pool: deposit, accrue, claim, withdraw. Same wallet.
 3. Poke the oracle across several step periods and watch the staircase move.
 4. Only then publish the addresses.
