@@ -267,6 +267,81 @@ const A = {
 };
 const Z = "0x0000000000000000000000000000000000000000";
 
+// Every custom error from all four contracts. Without these ethers cannot
+// decode a revert and the simulation reports "unknown custom error", which
+// tells the user nothing and defeats the point of simulating.
+const ERRORS = [
+   "error AddressEmptyCode(address)",
+   "error AddressInsufficientBalance(address)",
+   "error AlreadyInitialised()",
+   "error AlreadyPresent()",
+   "error AlreadySealed()",
+   "error AmountTooSmall()",
+   "error CeilingFrozen()",
+   "error DebtBelowMinimum()",
+   "error DebtCeilingReached()",
+   "error DepositorsRemain()",
+   "error ECDSAInvalidSignature()",
+   "error ECDSAInvalidSignatureLength(uint256)",
+   "error ECDSAInvalidSignatureS(bytes32)",
+   "error ERC20InsufficientAllowance(address,uint256,uint256)",
+   "error ERC20InsufficientBalance(address,uint256,uint256)",
+   "error ERC20InvalidApprover(address)",
+   "error ERC20InvalidReceiver(address)",
+   "error ERC20InvalidSender(address)",
+   "error ERC20InvalidSpender(address)",
+   "error ERC2612ExpiredSignature(uint256)",
+   "error ERC2612InvalidSigner(address,address)",
+   "error ExcessiveRedemptionFee()",
+   "error FailedInnerCall()",
+   "error HintRequired()",
+   "error InsufficientCollateral()",
+   "error InvalidAccountNonce(address,uint256)",
+   "error InvalidAmount()",
+   "error InvalidCapacityMultiplier()",
+   "error InvalidCeiling()",
+   "error InvalidPair()",
+   "error InvalidShortString()",
+   "error LiquidationTooSmall()",
+   "error MathOverflowedMulDiv()",
+   "error NoDebt()",
+   "error NoDeposit()",
+   "error NoPendingChange()",
+   "error NoValidPrice()",
+   "error NoVaultLinked()",
+   "error NotDeployer()",
+   "error NotPresent()",
+   "error NotUnderwater()",
+   "error NotVault()",
+   "error NothingRedeemed()",
+   "error NothingToWithdraw()",
+   "error OnlyWPLS()",
+   "error OracleDead()",
+   "error PairMissingWPLS()",
+   "error PokeCooldown()",
+   "error PriceTooStale()",
+   "error PriceUnavailable()",
+   "error ProductUnderflow()",
+   "error ProposalExpired()",
+   "error ReentrancyGuardReentrantCall()",
+   "error RelinkNotFree()",
+   "error SafeERC20FailedOperation(address)",
+   "error SelfLiquidation()",
+   "error StabilityCooldown()",
+   "error StabilityPoolEmpty()",
+   "error StringTooLong(string)",
+   "error SystemNotSafe()",
+   "error TimelockNotElapsed()",
+   "error TransferFailed()",
+   "error VaultCapReached()",
+   "error VaultIsSafe()",
+   "error WindowTooShort()",
+   "error WithdrawCooldown()",
+   "error ZeroAddress()",
+   "error ZeroAmount()",
+   "error ZeroNICR()"
+];
+
 const ABI = {
   vault:[
    "function depositPLS(address,address) payable",
@@ -302,6 +377,7 @@ const ABI = {
    "function allowance(address,address) view returns (uint256)",
   ],
 };
+for(const k of Object.keys(ABI)) ABI[k] = ABI[k].concat(ERRORS);
 
 const ro = new E.JsonRpcProvider(RPC, {chainId:369, name:"pulsechain"});
 let signer=null, me=null, tab="open", S={};
@@ -348,14 +424,47 @@ function toWei(s){
   try{ const v = E.parseUnits(s||"0",18); return v<0n?null:v; }catch{ return null; }
 }
 
+const SAYS = {
+  DebtBelowMinimum:"That would leave less than the 5 THLR minimum debt. Borrow more, or use Close to clear the position entirely.",
+  DebtCeilingReached:"The system debt ceiling is full. No more THLR can be created right now.",
+  VaultCapReached:"That is more than one vault is allowed to borrow. The per-vault cap is a tenth of total capacity.",
+  InsufficientCollateral:"Not enough collateral. A position must stay at or above 150%.",
+  SystemNotSafe:"Minting is paused because the oracle price is stale. Poke the oracle, then try again.",
+  PriceUnavailable:"The oracle has no usable price right now.",
+  PriceTooStale:"The oracle price is too old to act on. Poke it first.",
+  OracleDead:"The oracle has no quorum of healthy pools.",
+  PokeCooldown:"The oracle was poked recently. It accepts one call every 30 minutes.",
+  WithdrawCooldown:"Collateral is locked for five minutes after a deposit.",
+  StabilityCooldown:"Stability Pool withdrawals are locked for ten minutes after a deposit.",
+  AmountTooSmall:"That amount is too small for the contract to act on.",
+  ZeroAmount:"Enter an amount above zero.",
+  NoDebt:"This vault has no debt.",
+  NoDeposit:"You have nothing in the Stability Pool.",
+  NothingToWithdraw:"There is nothing to withdraw.",
+  StabilityPoolEmpty:"The Stability Pool is empty.",
+  VaultIsSafe:"That vault is above the liquidation threshold.",
+  SelfLiquidation:"You cannot liquidate your own vault.",
+  ERC20InsufficientBalance:"You do not hold enough THLR.",
+  ERC20InsufficientAllowance:"The vault is not approved to spend that much THLR.",
+  TransferFailed:"The PLS transfer failed.",
+};
 function note(kind,html){ $("#msg").innerHTML = html?`<div class="msg ${kind}">${html}</div>`:""; }
 const esc = s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 function reason(e){
   const s = e?.shortMessage||e?.info?.error?.message||e?.reason||e?.message||String(e);
-  const m = /reverted with custom error '([^']+)'|reason="([^"]+)"|execution reverted:?\s*([^"]*)/.exec(s);
-  const r = (m&&(m[1]||m[2]||m[3])||"").trim();
   if(/user rejected|ACTION_REJECTED/i.test(s)) return "Rejected in wallet.";
-  return r || s.slice(0,180);
+  if(/insufficient funds/i.test(s)) return "Your wallet does not hold that much PLS, once gas is allowed for.";
+  // ethers puts the decoded custom error name on the error object once the
+  // error ABI is present; fall back to scraping the message if not.
+  let name = e?.revert?.name;
+  if(!name){
+    const m = /custom error '([A-Za-z0-9_]+)/.exec(s);
+    if(m) name = m[1];
+  }
+  if(name && SAYS[name]) return SAYS[name];
+  if(name) return name.replace(/([a-z])([A-Z])/g,"$1 $2")+".";
+  const m2 = /reason="([^"]+)"|execution reverted:?\s*([^"]*)/.exec(s);
+  return (m2&&(m2[1]||m2[2])||"").trim() || s.slice(0,180);
 }
 
 /* ── read ──────────────────────────────────────────────────────────── */
@@ -502,14 +611,24 @@ function renderPreview(){
 }
 
 /* ── write ─────────────────────────────────────────────────────────── */
-async function send(label, fn, value){
+/**
+ * Simulate, then send. Takes the contract and a method NAME, not a bound
+ * function: Function.prototype.bind returns a plain function and drops the
+ * staticCall/send properties ethers attaches to contract methods, which made
+ * every write path throw "fn.staticCall is not a function".
+ */
+async function send(label, contract, method, args=[], value){
+  let fn;
+  try{ fn = contract.getFunction(method); }
+  catch(e){ note("err","Internal error: no method "+esc(method)+" on that contract."); return; }
+  const call = value!==undefined ? [...args,{value}] : [...args];
   note("info","Simulating …");
   try{
-    await fn.staticCall(...(value!==undefined?[{value}]:[]));
+    await fn.staticCall(...call);
   }catch(e){ note("err","<b>Would revert.</b> "+esc(reason(e))+" — nothing was sent."); return; }
   note("info","Confirm in your wallet …");
   try{
-    const tx = await fn.send(...(value!==undefined?[{value}]:[]));
+    const tx = await fn.send(...call);
     note("info",`Submitted. <code>${tx.hash}</code>`);
     const r = await tx.wait();
     note("ok",`${esc(label)} confirmed in block ${r.blockNumber}. <code>${tx.hash}</code>`);
@@ -537,17 +656,17 @@ async function act(){
     // Disclosed buffer: interest accrues between approval and execution.
     const buf = S.debt/1000n + 1000000000000n;
     if(!await ensureAllowance(S.debt+buf)) return;
-    return send("Close", V.closeVault.bind(V));
+    return send("Close", V, "closeVault");
   }
   if(v===null) return note("err","Enter a valid amount.");
   if(v===0n)   return note("err","Amount must be above zero.");
-  if(tab==="open")     return send("Borrow",  V.depositAndMintPLS.bind(V,Z,Z), v);
-  if(tab==="deposit")  return send("Deposit", V.depositPLS.bind(V,Z,Z), v);
-  if(tab==="borrow")   return send("Borrow",  V.mint.bind(V,v,Z,Z));
-  if(tab==="withdraw") return send("Withdraw",V.withdrawPLS.bind(V,v,Z,Z));
+  if(tab==="open")     return send("Borrow",  V, "depositAndMintPLS", [Z,Z], v);
+  if(tab==="deposit")  return send("Deposit", V, "depositPLS", [Z,Z], v);
+  if(tab==="borrow")   return send("Borrow",  V, "mint", [v,Z,Z]);
+  if(tab==="withdraw") return send("Withdraw",V, "withdrawPLS", [v,Z,Z]);
   if(tab==="repay"){
     if(!await ensureAllowance(v)) return;
-    return send("Repay", V.repay.bind(V,v,Z,Z));
+    return send("Repay", V, "repay", [v,Z,Z]);
   }
 }
 
@@ -584,12 +703,12 @@ async function connect(){
 /* ── wiring ────────────────────────────────────────────────────────── */
 $("#connect").onclick = connect;
 $("#go").onclick = act;
-$("#poke").onclick = ()=>{ const o=C(A.oracle,ABI.oracle,signer); send("Poke",o.poke.bind(o)); };
+$("#poke").onclick = ()=>{ const o=C(A.oracle,ABI.oracle,signer); send("Poke",o,"poke"); };
 $("#sp-in").onclick = async()=>{ const v=toWei($("#i-sp").value); if(!v) return note("err","Enter an amount.");
-  if(!await ensureAllowance(v)) return; const V=vaultW(); send("Pool deposit",V.provideToStabilityPool.bind(V,v)); };
+  if(!await ensureAllowance(v)) return; const V=vaultW(); send("Pool deposit",V,"provideToStabilityPool",[v]); };
 $("#sp-out").onclick = ()=>{ const v=toWei($("#i-sp").value); if(!v) return note("err","Enter an amount.");
-  const V=vaultW(); send("Pool withdrawal",V.withdrawFromStabilityPool.bind(V,v)); };
-$("#sp-claim").onclick = ()=>{ const V=vaultW(); send("Claim",V.claimCollateralGain.bind(V)); };
+  const V=vaultW(); send("Pool withdrawal",V,"withdrawFromStabilityPool",[v]); };
+$("#sp-claim").onclick = ()=>{ const V=vaultW(); send("Claim",V,"claimCollateralGain"); };
 
 document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{
   tab=b.dataset.t;
