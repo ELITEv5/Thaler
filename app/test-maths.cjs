@@ -111,5 +111,38 @@ console.log("\nTHE MONEY FORMATTER KEEPS ITS PENNIES, THE PRICE DROPS ITS NOISE"
  }
 }
 
+/* ── the bundled library and the hash that gates it ──────────────────────
+   SRI FAILS CLOSED, AND THAT IS THE DANGER. If ethers.umd.min.js is ever
+   replaced without updating the integrity attribute, the browser refuses to
+   run it, window.ethers stays undefined, the fallback fetches the CDN copy
+   under the SAME stale hash and is refused too -- so the page loads, renders
+   its shell, and does nothing at all. No test that mocks ethers can see that,
+   because every one of them supplies its own. Hence a plain file check. */
+console.log("\nTHE BUNDLED LIBRARY MATCHES THE HASH THAT GATES IT");
+{
+ const crypto=require("crypto");
+ const tags=[...src.matchAll(/integrity="sha384-([A-Za-z0-9+/=]+)"/g)].map(m=>m[1]);
+ T("the page declares an integrity hash", tags.length>0, `${tags.length} found`);
+ T("every integrity attribute carries the same hash",
+   new Set(tags).size===1,
+   // The local tag and the CDN fallback MUST agree: if they drifted, tampered
+   // bytes could execute by whichever route still matched.
+   `${new Set(tags).size} distinct values across ${tags.length} tags`);
+ const lib=path.join(__dirname,"ethers.umd.min.js");
+ const have=fs.existsSync(lib);
+ T("the library is actually present beside the page", have, lib);
+ if(have&&tags.length){
+  const got=crypto.createHash("sha384").update(fs.readFileSync(lib)).digest("base64");
+  T("and its sha384 is the one the page demands", got===tags[0],
+    got===tags[0]?"sha384-"+got.slice(0,16)+"\u2026":`file=${got.slice(0,24)}\u2026 page=${tags[0].slice(0,24)}\u2026`);
+ }
+ // The local copy must come FIRST, or the page reaches the network on every
+ // load and the bundling achieved nothing.
+ const iLocal=src.indexOf('src="ethers.umd.min.js"');
+ const iCdn=src.indexOf("cdnjs.cloudflare.com/ajax/libs/ethers");
+ T("the local copy is loaded before the remote fallback",
+   iLocal>0 && (iCdn<0 || iLocal<iCdn), `local@${iLocal} cdn@${iCdn}`);
+}
+
 console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"all checks pass against the shipped page"));
 process.exit(fail?1:0);

@@ -68,8 +68,6 @@ All five are verified `exact_match` on Sourcify.
 
 ## Not done yet
 
-- **ethers is loaded from a CDN.** For genuine IPFS self-containment it has to
-  be inlined; a CDN script tag is a dependency on a server that can be blocked.
 - **Mobile layout is measured, not phone-tested.** Rendering the page in an
   iframe gives it a real viewport, so media queries evaluate properly and
   overflow can be measured rather than guessed. At 320, 360, 390, 414 and
@@ -82,16 +80,22 @@ All five are verified `exact_match` on Sourcify.
   `min-width: auto`, so the cards refused to shrink below their content's
   min-content width and forced a hard 422px floor — horizontal scroll at every
   phone size. `.grid>*{min-width:0}` is the fix.
-- **Liquidation has never been exercised on-chain, and cannot be staged.**
-  Minting floors at 150% and liquidation triggers at 110%, so any position you
-  are able to create is about 27% of price fall away from being liquidatable,
-  and interest alone takes roughly 36 years to close that gap. It needs a real
-  market move, not a test. The path is in the page and covered by the fork
-  tests; what is missing is a live execution, and no amount of care supplies
-  one.
-- No surplus-claim button (`claimCollateralSurplus`). A vault closed out by a
-  redemption or a full liquidation leaves its collateral there, and right now
-  the only way to take it is a direct contract call.
+- **Liquidation has never happened on mainnet.** Minting floors at 150% and
+  liquidation triggers at 110%, so any position you can create is about 27% of
+  price fall away, and interest alone takes roughly 36 years to close that gap.
+
+  This used to read "and cannot be staged", which was wrong, and a reviewer
+  was right to split it. Two different limits were being run together: a
+  *naturally occurring* mainnet liquidation cannot be staged, but an isolated
+  fork with controlled market conditions produces one exactly. The fork was
+  what was missing, not the possibility —
+  `test/ForkLiveLiquidation.t.sol` now drives the real pools down against the
+  **deployed** contracts and liquidates the real borrower with the same
+  arguments the page builds. What remains genuinely unobserved is a
+  liquidation nobody arranged.
+- **The page has never been opened on a real phone.** See the measurement note
+  above: the layout is measured in a real viewport at six widths, which is not
+  the same as touch, wallet in-app browsers, or a notch.
 
 ## The audit, and what it found
 
@@ -347,6 +351,146 @@ repay it instead. "Use the pool" spends depositors' THLR and costs you only
 gas, which is why a vault under 110% rarely stays there; "use my THLR" burns
 your own and pays you the discount. Both pass the full debt, so the vault
 closes and the list entry is removed, which is why their hints go unused.
+
+## The liquidate button could never have worked
+
+It sent `debt + debt/1000 + 1e12`, a buffer added "for interest between quote
+and mine". `ThalerVault._checkPartial` is:
+
+```solidity
+if (repayAmount == 0 || repayAmount > debt) revert InvalidAmount();
+```
+
+So every press would have reverted. Not sometimes — always.
+
+The mistake was carrying a pattern across from the path next to it. In
+`redeem()` the figure genuinely is a **limit**: the walk draws what it can and
+only that much is burned, so overshooting is free and the real hazard is
+sending too little. In `liquidate()` the figure is an **exact repayment capped
+at the debt**, and overshooting is the only thing that cannot work. Two
+adjacent functions, two opposite meanings for the same argument.
+
+The buffer was also defending against a direction that does not exist.
+Interest only ever makes the real debt *larger*, so a quote that has gone
+stale arrives **under** it and lands as a partial liquidation — permitted
+above `MIN_LIQUIDATION_BPS` (20%) and a perfectly good outcome. The handler
+now re-reads `debtOf` at click time and sends exactly that, never more.
+
+### Why 82 passing assertions did not notice
+
+Because they recorded the argument without enforcing the rule. The harness
+mock stores what was sent; it does not reject what the chain would reject. A
+mock built from my own reading of a contract cannot catch my own misreading of
+it — it agrees with me by construction. Every test in `test-handlers.cjs` was
+green while the button was dead.
+
+What found it was `test/ForkLiveLiquidation.t.sol` driving the real pools down
+until the real borrower crossed 110%, then calling `liquidate` with the
+arguments the page builds. It reverted `InvalidAmount()` on the first run.
+
+This is the second time on this page that the fix for one path has quietly
+broken the one beside it, and the lesson is the same both times: **when two
+functions take an argument with the same name, check that it means the same
+thing before reusing the handler's shape.**
+
+## The page claimed "no admin keys", and that was false
+
+The footer said **No admin keys, no pause, no blacklist, no upgrade path.**
+Three of those four were true. The first was not, and it was the one a reader
+would weigh most heavily.
+
+Two powers were kept back at deployment and neither has expired:
+
+- The **debt ceiling** can be lowered immediately, or raised after a seven-day
+  public timelock, until `ceilingWindowEnds` — 23 Dec 2027. Lowering can only
+  refuse *new* borrowing: it cannot touch an open position, make one unsafe,
+  trigger a liquidation, or block a repay, withdrawal, redemption or close.
+- The **oracle's vault pointer** can be repointed under a seven-day timelock
+  until `bootstrapEnds` — 23 Mar 2027.
+
+Writing that as prose in the footer would have been wrong within a day of
+anything being sealed, so the page reads it off the chain instead and renders
+whatever is actually true at that moment. A disclosure you have to remember to
+update is a disclosure that will eventually be a lie.
+
+### Two things the card got wrong before it got them right
+
+**The token looks repointable and is not.** `isSealed()` returns `false` on
+the live token, so a card that simply printed the seal flag would advertise a
+power that does not exist. `Thaler` overrides `_allowsTimelockedRelink()` to
+`false` and `_relinkIsFree()` to `!everMinted`, so once a single THLR has been
+minted there is no route to a relink at all — the timelocked one is closed by
+the override and the free one by the supply. `proposeVault()` reverts
+`RelinkNotFree()`. The card says *permanent*, and `test-methods.cjs` proves it
+by asking the live chain to do it **as the deployer** and requiring that exact
+error.
+
+That probe was vacuous on its first run. Called from the ordinary test
+account it reverted `NotDeployer`, which proves only that the test account is
+not the deployer — it would have gone on passing if the relink rule were
+deleted outright. `onlyDeployer` runs first, so the only way to reach the rule
+under test is to stand where the power would be.
+
+**And the oracle power is not what the card first said it was.** The draft
+said repointing the oracle "would change the price every ratio is judged
+against". `ThalerVault` holds `IThalerOracle public immutable oracle` — the
+vault's price *source* cannot be swapped by anyone, ever. What the deployer
+can repoint is the oracle's pointer back at a vault, which only governs who
+may call `getPriceWithTimestamp()`; and `_safeMintPrice()` wraps that call in
+`try/catch` and falls back to the permissionless `peekPriceView()`. So the
+power degrades the oracle's advance-on-use path. It does not hand anybody a
+price. `test_RepointingTheOracleDoesNotHandAnyoneThePrice` performs the
+relink on a fork and shows the vault still prices and still lends afterwards.
+
+Both corrections went the same direction — the page was overstating the
+deployer's reach, first by claiming a power that cannot be used and then by
+describing the remaining one as more dangerous than it is. Being wrong in the
+scary direction is still being wrong.
+
+## Leftover collateral, and the one balance that can sit unclaimed for ever
+
+When a redemption or a full liquidation closes a vault, whatever collateral
+remains once the debt is covered is credited to `collateralSurplus[owner]`.
+Nothing sweeps it, nobody else can take it, and it does not expire — but it
+does not arrive on its own either, and the transaction that created it was
+somebody else's, so the owner gets no notification. Before this card the only
+way to recover it was to call `claimCollateralSurplus()` on the contract by
+hand.
+
+The button names the figure it will claim rather than greying out mutely,
+because a disabled control with no reason reads as a broken page. The fork
+test checks the property the button depends on: the surplus goes to the vault's
+owner and to nobody else, and a second claim reverts.
+
+## ethers is bundled now, and the hash is checked
+
+The page used to load ethers from cdnjs. A page that has to reach a third
+party before it can read a chain is not censorship-resistant, and on IPFS a
+remote script is the one piece a gateway can still take away.
+
+`ethers.umd.min.js` now sits beside `index.html` and is committed. It was
+verified before being committed, and not by comparing it to the CDN it came
+from, which would prove only its provenance: the npm registry's own
+`dist.integrity` for `ethers@6.13.4` was checked against the downloaded
+tarball's sha512, and the `dist/ethers.umd.min.js` inside that tarball is
+byte-identical to the vendored file.
+
+The script tag carries that file's sha384 as an `integrity` attribute, and a
+CDN fallback fires **only** if the local copy is missing or fails its hash —
+the second case being a host or gateway that served altered bytes. The
+fallback carries the same hash, so tampered ethers cannot execute by either
+route.
+
+This fails closed, which is the hazard. If the library is ever replaced
+without updating the hash, the browser refuses both copies and the page loads,
+renders its shell, and does nothing at all. No test that mocks ethers can see
+that — every one of them supplies its own — so `test-maths.cjs` hashes the
+file on disk and compares it to the attribute in the HTML, checks both tags
+agree, and checks the local copy is loaded first.
+
+Google Fonts is still remote, and that one is left alone deliberately: both
+font stacks declare system fallbacks, so a blocked stylesheet costs the page
+its typeface and nothing else.
 
 ## Max buttons
 

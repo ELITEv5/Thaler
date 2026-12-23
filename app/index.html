@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Thaler</title>
-<meta name="description" content="Borrow a dollar-denominated stablecoin against your PLS. No admin keys, no pause, no blacklist, no upgrade path.">
+<meta name="description" content="Borrow a dollar-denominated stablecoin against your PLS. No pause, no blacklist, no upgrade path, no proxy.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
@@ -310,13 +310,53 @@ footer b{color:var(--ink-dim);font-weight:500}
   </div>
  </div>
 
+ <div class="grid two">
+  <div class="card">
+   <h2>Leftover collateral</h2>
+   <p class="lead">When a redemption closes a vault outright, the collateral left once the debt is covered is set aside for whoever owned it. Nothing sweeps it, nobody else can take it and it does not expire &mdash; but it does not arrive on its own either, and the transaction that created it was somebody else&rsquo;s. You have to come and get it.</p>
+   <div class="row"><span class="k">Waiting for you</span><span class="v num" id="cs-mine">&mdash;</span></div>
+   <div class="row"><span class="k">Held for everyone</span><span class="v num" id="cs-all">&mdash;</span></div>
+   <div id="cs-msg" style="margin-top:12px"></div>
+   <button class="btn primary lg" id="cs-go" disabled>Connect wallet</button>
+   <p class="hint" style="margin-top:12px">This is the one balance in the protocol that can sit unclaimed for ever, which is exactly why the button exists: before this card the only way to recover it was to call <code>claimCollateralSurplus()</code> on the contract by hand. <b>Liquidation does not put anything here.</b> A liquidator takes only their reward, so a liquidated vault keeps whatever collateral is left with its debt cleared, and the owner withdraws it the ordinary way &mdash; there is nothing to claim. Only a redemption that closes a vault, and <code>clearBadDebt</code>, credit this balance.</p>
+  </div>
+
+  <div class="card">
+   <h2>What can still be changed</h2>
+   <p class="lead">Two powers were kept back at deployment, both bounded and both expiring on a clock that nobody can extend. This card reads their real state from the chain, so it stops making a promise the moment the promise stops being true.</p>
+   <div class="row"><span class="k">Oracle&rsquo;s vault link</span><span class="v num" id="gv-oracle">&mdash;</span></div>
+   <div class="row"><span class="k">Token&rsquo;s vault link</span><span class="v num" id="gv-token">&mdash;</span></div>
+   <div class="row"><span class="k">Debt ceiling</span><span class="v num" id="gv-ceiling">&mdash;</span></div>
+   <div class="row"><span class="k">Holder of both</span><span class="v num" id="gv-who">&mdash;</span></div>
+   <div id="gv-pending" class="msg warn" style="margin-top:14px" hidden></div>
+   <p class="hint" style="margin-top:14px"><b>What they cannot do.</b> Neither power can pause the contract, freeze or seize a balance, blacklist an address, mint THLR, take collateral, block a repayment, a withdrawal, a redemption or a close, or replace any contract with a different one &mdash; there is no proxy and no upgrade path anywhere in the system. A ceiling can only refuse <i>new</i> borrowing, and lowering it cannot make an open position unsafe.</p>
+   <p class="hint" style="margin-top:10px"><b>And nobody can change where this vault reads its price.</b> The vault holds its oracle as an <code>immutable</code>, fixed for the life of the contract, so the price source cannot be swapped by the deployer or by anyone else. The link above is the other direction &mdash; pointing the <i>oracle</i> at a different vault &mdash; and all that decides is who may advance the oracle&rsquo;s state when they act. This vault falls back to the same oracle&rsquo;s public read, so it carries on pricing and lending either way, and <code>poke()</code> stays open to everybody. It is a real power and it is worth seven public days; it is not a lever on the price.</p>
+  </div>
+ </div>
+
  <footer>
-  <p><b>No admin keys, no pause, no blacklist, no upgrade path.</b> Nobody can freeze this, including the person who wrote it. There is no support desk and no reversals. If your ratio falls below 110% anyone may liquidate you, and the protocol pays them to do it.</p>
+  <p><b>No pause, no blacklist, no upgrade path, no proxy.</b> Nobody can freeze this, seize a balance or take your collateral, including the person who wrote it. That is not the same as &ldquo;no keys at all&rdquo;: two bounded powers were kept back at deployment and have not expired yet, and <b>What can still be changed</b> above reads both of them live off the chain, with their dates. There is no support desk and no reversals. If your ratio falls below 110% anyone may liquidate you, and the protocol pays them to do it.</p>
   <p class="addr" id="addrs"></p>
  </footer>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+<!-- ethers v6.13.4, served FROM THIS DIRECTORY, not from a CDN. The file is
+     byte-identical to the dist/ethers.umd.min.js inside the npm-published
+     tarball, whose sha512 matches the registry's own dist.integrity, and the
+     hash below is that same file's sha384. A page that has to reach a third
+     party before it can read a chain is not censorship-resistant, and on IPFS
+     a remote script is the one thing a gateway can still take away. -->
+<script src="ethers.umd.min.js" integrity="sha384-6Zl0Pc8zjSz8KvmNeXRvUQgY4ryFb+BwDvKCmLYcBME0joAaru491tQgi9B7zsMM" crossorigin="anonymous"></script>
+<script>
+/* THE FALLBACK IS A CHECK, NOT A CONVENIENCE. If the line above ran, this does
+   nothing. It only fires when the local copy is absent OR fails its hash --
+   the second being a gateway or host that served altered bytes -- and the
+   replacement carries the SAME hash, so tampered ethers cannot execute by
+   either route. document.write is deliberate: the page's own script is inline
+   and synchronous, so the library has to be present before the parser reaches
+   it, and an async loader would simply race. */
+if(!window.ethers) document.write('<scr'+'ipt src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js" integrity="sha384-6Zl0Pc8zjSz8KvmNeXRvUQgY4ryFb+BwDvKCmLYcBME0joAaru491tQgi9B7zsMM" crossorigin="anonymous"><\/scr'+'ipt>');
+</script>
 <script>
 (()=>{
 "use strict";
@@ -420,7 +460,16 @@ const ABI={
   "function effectiveDebtCeiling() view returns (uint256)","function isUXSafe() view returns (bool)",
   "function debtIndex() view returns (uint256)",
   "function getCompoundedStabilityDeposit(address) view returns (uint256)",
-  "function getDepositorCollateralGain(address) view returns (uint256)"],
+  "function getDepositorCollateralGain(address) view returns (uint256)",
+  "function claimCollateralSurplus()",
+  "function collateralSurplus(address) view returns (uint256)",
+  "function totalCollateralSurplus() view returns (uint256)",
+  "function ceilingFrozen() view returns (bool)",
+  "function debtCeiling() view returns (uint256)",
+  "function ceilingWindowEnds() view returns (uint256)",
+  "function pendingCeiling() view returns (uint256)",
+  "function pendingCeilingReadyAt() view returns (uint256)",
+  "function deployer() view returns (address)"],
  lens:["function vaultInfo(address) view returns (uint256,uint256,uint256,uint256,uint64,uint64,bool)",
   "function maxMint(address) view returns (uint256)",
   "function repayToHealth(address) view returns (uint256)",
@@ -431,9 +480,13 @@ const ABI={
   "function riskiestVaults(uint256) view returns (address[])"],
  oracle:["function poke()",
   "function peekPriceView() view returns (uint256,uint256)",
-  "function getLiquidationPrice() view returns (uint256,bool)"],
+  "function getLiquidationPrice() view returns (uint256,bool)",
+  "function isSealed() view returns (bool)",
+  "function bootstrapEnds() view returns (uint256)",
+  "function vaultChangeState() view returns (address,uint256,uint256)"],
  thlr:["function balanceOf(address) view returns (uint256)","function totalSupply() view returns (uint256)",
-  "function approve(address,uint256) returns (bool)","function allowance(address,address) view returns (uint256)"]};
+  "function approve(address,uint256) returns (bool)","function allowance(address,address) view returns (uint256)",
+  "function isSealed() view returns (bool)","function everMinted() view returns (bool)"]};
 for(const k of Object.keys(ABI)) ABI[k]=ABI[k].concat(ERRORS);
 
 const SAYS={
@@ -458,7 +511,9 @@ const SAYS={
  SelfLiquidation:"You cannot liquidate your own vault. Repay it or close it instead.",
  NothingRedeemed:"Nothing could be redeemed. Every vault is either already at the 5 THLR minimum debt or below 110%, where liquidation applies instead of redemption.",
  ExcessiveRedemptionFee:"The redemption fee rose above your quote while this was in flight \u2014 somebody else redeemed first. Nothing was sent. Try again for a fresh quote.",
- LiquidationTooSmall:"That liquidation is too small for the contract to act on.",
+ LiquidationTooSmall:"A partial liquidation must clear at least a fifth of the vault\u2019s debt.",
+ InvalidAmount:"The contract will not take that figure. A liquidation cannot exceed the vault\u2019s own debt.",
+ NotUnderwater:"That vault still covers its debt, so there is no bad debt to clear.",
  ERC20InsufficientBalance:"You do not hold enough THLR.",
  ERC20InsufficientAllowance:"The vault is not approved to spend that much THLR.",
  TransferFailed:"The PLS transfer failed.",
@@ -657,16 +712,19 @@ async function refresh(){
   $("#sp-cover").textContent=td>0n?(Number(spTot*10000n/td)/100).toFixed(1)+"%":"—";
   if(me) await refreshMe();
   await refreshKeeper();
-  recalc(); render(); renderKeeper();
+  await refreshGov();
+  recalc(); render(); renderKeeper(); renderGov(); renderSurplus();
  }catch(e){ console.error(e); note("err","Could not read chain state. "+esc(reason(e))); }
 }
 
 async function refreshMe(){
  const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault), thlr=C(A.thlr,ABI.thlr);
- const [vi,mm,rth,bal,spMine,spGain,native]=await Promise.all([
+ const [vi,mm,rth,bal,spMine,spGain,native,surplus]=await Promise.all([
   lens.vaultInfo(me), lens.maxMint(me), lens.repayToHealth(me).catch(()=>0n), thlr.balanceOf(me),
   vault.getCompoundedStabilityDeposit(me).catch(()=>0n),
-  vault.getDepositorCollateralGain(me).catch(()=>0n), ro.getBalance(me)]);
+  vault.getDepositorCollateralGain(me).catch(()=>0n), ro.getBalance(me),
+  vault.collateralSurplus(me).catch(()=>0n)]);
+ S.surplus=surplus;
  S.col=vi[0]; S.debt=vi[1]; S.cr=vi[2]; S.maxMint=mm; S.repayToHealth=rth;
  S.bal=bal; S.spMine=spMine; S.spGain=spGain; S.native=native;
  S.maxPls=native>GAS_RESERVE?native-GAS_RESERVE:0n;
@@ -1082,6 +1140,93 @@ function renderKeeper(){
  $("#lq-own").disabled=!live;
 }
 
+// ── What the deployer can still do ───────────────────────────────────────
+//
+// THE PAGE USED TO CLAIM "no admin keys", WHICH WAS FALSE. Two powers were
+// kept back at deployment and neither has expired. Writing the true state as
+// flat prose would go stale the moment something is sealed, and a disclosure
+// that has to be remembered is a disclosure that will be wrong, so this reads
+// the chain instead.
+async function refreshGov(){
+ const vault=C(A.vault,ABI.vault), orc=C(A.oracle,ABI.oracle), thlr=C(A.thlr,ABI.thlr);
+ try{
+  const [cf,dc,cwe,pc,pcr,oSealed,oEnds,oPend,tSealed,tMinted,csAll,dep]=await Promise.all([
+   vault.ceilingFrozen(), vault.debtCeiling(), vault.ceilingWindowEnds(),
+   vault.pendingCeiling().catch(()=>0n), vault.pendingCeilingReadyAt().catch(()=>0n),
+   orc.isSealed(), orc.bootstrapEnds(), orc.vaultChangeState().catch(()=>[Z,0n,0n]),
+   thlr.isSealed(), thlr.everMinted().catch(()=>true),
+   vault.totalCollateralSurplus().catch(()=>null), vault.deployer().catch(()=>Z)]);
+  S.gov={cf,dc,cwe,pc,pcr,oSealed,oEnds,
+         oPend:(oPend&&oPend[0]!==Z)?{to:oPend[0],at:oPend[1],by:oPend[2]}:null,
+         tSealed,tMinted,dep};
+  S.csAll=csAll;
+ }catch(e){ console.error(e); S.gov=null; }
+}
+
+function renderSurplus(){
+ const el=$("#cs-mine"), btn=$("#cs-go");
+ const v=S.surplus;
+ el.textContent = !me ? "\u2014" : (v===undefined?"\u2014":fPLS(v));
+ if(!signer){ btn.textContent="Connect wallet"; btn.disabled=true; return; }
+ // A DISABLED BUTTON MUST SAY WHY. "Claim" greyed out with no reason reads as
+ // a broken page; the contract reverts NothingToWithdraw at zero, so there is
+ // nothing to gain by letting it be pressed either.
+ const has=v!==undefined&&v>0n;
+ btn.textContent=has?"Claim "+fPLS(v):"Nothing to claim";
+ btn.disabled=!has;
+}
+
+async function doClaimSurplus(){
+ note("","","#cs-msg");
+ if(!signer) return note("err","Connect a wallet first.","#cs-msg");
+ if(!(S.surplus>0n)) return note("err","You have no leftover collateral to claim.","#cs-msg");
+ await send("Claim",vaultW(),"claimCollateralSurplus",[],undefined,"#cs-msg");
+}
+
+const fDate=t=>{ const n=Number(t); if(!isFinite(n)||n<=0) return "\u2014";
+ const d=new Date(n*1000);
+ return d.getUTCDate()+" "+["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getUTCMonth()]
+   +" "+d.getUTCFullYear(); };
+
+function renderGov(){
+ const g=S.gov, now=BigInt(Math.floor(Date.now()/1000));
+ $("#cs-all").textContent=(S.csAll===undefined||S.csAll===null)?"\u2014":fPLS(S.csAll);
+ if(!g){ for(const id of ["#gv-oracle","#gv-token","#gv-ceiling","#gv-who"]) $(id).textContent="\u2014";
+         $("#gv-pending").hidden=true; return; }
+
+ $("#gv-oracle").textContent = g.oSealed
+  ? "permanent"
+  : "7-day timelock, until "+fDate(g.oEnds);
+
+ // THE TOKEN IS THE TRAP. isSealed() reports FALSE here, and quoting it would
+ // put a power on this card that does not exist: Thaler overrides
+ // _allowsTimelockedRelink() to false and _relinkIsFree() to !everMinted, so
+ // once a single THLR has been minted there is no path to a relink at all --
+ // proposeVault() reverts RelinkNotFree() and the window is irrelevant. The
+ // seal flag only covers the OTHER route out. Verified against the live
+ // contract: proposeVault reverts on the token and succeeds on the oracle.
+ $("#gv-token").textContent = (g.tSealed||g.tMinted)
+  ? "permanent"
+  : "repointable until the first THLR is minted";
+
+ $("#gv-ceiling").textContent = g.cf
+  ? "fixed at "+fTHLR(g.dc)+" for ever"
+  : fTHLR(g.dc)+", adjustable until "+fDate(g.cwe);
+
+ $("#gv-who").textContent = (g.oSealed && g.cf) ? "nobody \u2014 both have expired" : shortAddr(g.dep);
+
+ // A QUEUED CHANGE IS THE WHOLE POINT OF THE TIMELOCK. If it is not on the
+ // page during the seven days, the delay protected nobody.
+ const warn=[];
+ if(g.oPend) warn.push("<b>The oracle is queued to be repointed</b> to "+esc(shortAddr(g.oPend.to))
+   +(g.oPend.at>now?", executable in "+fDur(Number(g.oPend.at-now)):", executable now")
+   +". Until it lands, every ratio is still judged by the present oracle.");
+ if(g.pc&&g.pc>0n&&g.pcr&&g.pcr>0n) warn.push("<b>A ceiling raise to "+fTHLR(g.pc)+" is queued</b>"
+   +(g.pcr>now?", executable in "+fDur(Number(g.pcr-now)):", executable now")+".");
+ const pe=$("#gv-pending");
+ pe.hidden=!warn.length; pe.innerHTML=warn.join("<br><br>");
+}
+
 function rdInput(){
  rdQuote=null; renderKeeper();
  clearTimeout(rdTimer); rdTimer=setTimeout(quoteRedeem,350);
@@ -1142,15 +1287,28 @@ async function doLiquidate(how){
  const V=vaultW();
  if(how==="pool")
   return send("Liquidation",V,"liquidateFromStabilityPool",[who,Z,Z],undefined,"#lq-msg");
- // Full liquidation from your own balance: pass the whole debt so the vault
- // closes and the list entry is removed, which is why the hints go unused.
+ // LIQUIDATION IS NOT REDEMPTION, AND THE AMOUNT MEANS THE OPPOSITE THING.
+ // redeem() treats its figure as a LIMIT and burns only what the walk draws,
+ // so overshooting there is free. liquidate() runs _checkPartial, which is
+ //     if (repayAmount == 0 || repayAmount > debt) revert InvalidAmount();
+ // -- an exact repayment capped at the debt. This handler carried the
+ // redemption pattern across and added a buffer "for interest between quote
+ // and mine", which guaranteed repayAmount > debt and so guaranteed a revert.
+ // The button could never have worked. A fork that actually produced an
+ // under-110% vault is what finally said so: the mocked handler tests
+ // recorded the argument faithfully and never enforced the rule.
+ //
+ // Interest only ever makes the real debt LARGER, so a figure that is merely
+ // stale arrives UNDER it and lands as a partial liquidation -- allowed above
+ // MIN_LIQUIDATION_BPS (20%) and the graceful outcome. The read is refreshed
+ // at click time to keep that gap as small as it can be.
  let debt=S.lqDebt||0n;
+ try{ const fresh=await C(A.vault,ABI.vault).debtOf(who); if(fresh>0n) debt=fresh; }catch(e){}
  if(debt===0n) return note("err","That vault has no debt.","#lq-msg");
- const amt=debt+debt/1000n+1000000000000n;   // interest between quote and mine
  if(S.bal!==undefined&&S.bal<debt)
   return note("err",`This needs about ${fTHLR(debt)} and you hold ${fTHLR(S.bal)}. Use the pool instead — it costs you only gas.`,"#lq-msg");
- if(!await ensureAllowance(amt,"#lq-msg")) return;
- await send("Liquidation",V,"liquidate",[who,amt,Z,Z],undefined,"#lq-msg");
+ if(!await ensureAllowance(debt,"#lq-msg")) return;
+ await send("Liquidation",V,"liquidate",[who,debt,Z,Z],undefined,"#lq-msg");
 }
 
 /* ── wallet ─────────────────────────────────────────────────────────── */
@@ -1196,6 +1354,7 @@ $("#sp-out").onclick=()=>{ const v=toWei($("#i-sp").value);
  send("Pool withdrawal",vaultW(),"withdrawFromStabilityPool",[v]); };
 $("#sp-claim").onclick=()=>send("Claim",vaultW(),"claimCollateralGain");
 $("#rd-go").onclick=doRedeem;
+$("#cs-go").onclick=doClaimSurplus;
 $("#lq-pool").onclick=()=>doLiquidate("pool");
 $("#lq-own").onclick =()=>doLiquidate("own");
 

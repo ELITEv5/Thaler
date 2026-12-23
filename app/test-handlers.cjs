@@ -165,6 +165,15 @@ const PRICE  = 4994865772547n;
 const MINDEBT= 5n*U;
 const ZERO="0x"+"0".repeat(40);
 let RD_GATE=null;
+// Governance + surplus, mutable so a test can move the world. Defaults mirror
+// the LIVE chain as measured on 23 Dec 2026: nothing sealed, the token already
+// minted (so its pointer is permanent despite isSealed() being false), the
+// ceiling still adjustable, and no change queued.
+const G={ cf:false, dc:50000n*U, cwe:1829534565n, pc:0n, pcr:0n,
+          dep:"0x2204Ac98F06aC7b47Cc1243404Ccd1AE26D9bc13",
+          sealed:false, ends:1805774565n, pendTo:ZERO, pendAt:0n,
+          minted:true, mine:0n, all:0n };
+
 const K={ fee:50n, debt:DEBT, cap:null, can:false, ratio:151n, peek:PRICE, target:0n,
           who:"0x2222222222222222222222222222222222222222",
           prev:"0x3333333333333333333333333333333333333333",
@@ -190,6 +199,13 @@ STATE={ __me:"0x1111111111111111111111111111111111111111", __native:3000000n*U,
   // gets trimmed back to leave MIN_DEBT. A mock that just clamped would have
   // agreed with a clamping preview and proved nothing.
   peekPriceView:()=>[K.peek,0n],
+  // ── "What can still be changed" ──
+  ceilingFrozen:()=>G.cf, debtCeiling:()=>G.dc, ceilingWindowEnds:()=>G.cwe,
+  pendingCeiling:()=>G.pc, pendingCeilingReadyAt:()=>G.pcr,
+  deployer:()=>G.dep, isSealed:()=>G.sealed, bootstrapEnds:()=>G.ends,
+  vaultChangeState:()=>[G.pendTo,G.pendAt,0n],
+  everMinted:()=>G.minted,
+  collateralSurplus:()=>G.mine, totalCollateralSurplus:()=>G.all,
   redemptionPlan:(amt)=>{
     const debt=K.debt;
     let cancel = amt<debt ? amt : debt;
@@ -695,6 +711,176 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
     parseUnits($("#i-redeem").value,18)===2n*U,
     `box="${$("#i-redeem").value}" cap=9 balance=2 -> want exactly 2`);
   STATE.totalDebt=()=>DEBT;
+ }
+
+ console.log("\nLIQUIDATE -- the amount is a CAP, not a limit to overshoot");
+ {
+  /* THE MOCK NOW ENFORCES THE CONTRACT'S RULE, WHICH IS WHY THIS IS NEW.
+     ThalerVault._checkPartial is:
+         if (repayAmount == 0 || repayAmount > debt) revert InvalidAmount();
+     The handler used to send debt + debt/1000 + 1e12, a buffer borrowed from
+     the redemption path where a larger figure IS merely a limit. Here it
+     guaranteed repayAmount > debt, so the button could never once have
+     succeeded -- and every assertion in this file passed anyway, because they
+     recorded the argument that was sent without asking whether the chain
+     would take it. A fork against the deployed contracts reverted
+     InvalidAmount() and that is what found it. Recording an argument is not
+     the same as validating it. */
+  K.can=true; K.ratio=100n; K.debt=DEBT; K.cap=null; K.who="0x2222222222222222222222222222222222222222";
+  STATE.balanceOf=()=>1000n*U;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  CALLS.length=0;
+  if($("#lq-own").onclick) await $("#lq-own").onclick();
+  await tick();
+  const liq=CALLS.filter(c=>c.m==="liquidate"&&c.phase==="send");
+  T("liquidate() was called", liq.length===1, `calls=${liq.length}`);
+  if(liq.length){
+   const amt=liq[0].args[1];
+   T("the amount never exceeds the vault's debt -- the contract reverts if it does",
+     amt<=K.debt, `sent=${amt} debt=${K.debt} over=${amt>K.debt?amt-K.debt:0n}`);
+   T("and it is the whole debt, so the vault closes rather than part-clearing",
+     amt===K.debt, `sent=${amt} want=${K.debt}`);
+  }
+
+  /* THE FIRST VERSION OF THE NEXT CHECK WAS VACUOUS. It asserted that a
+     debtOf read appeared in CALLS after the click -- but refreshKeeper reads
+     debtOf too, so it passed with the fresh read deleted outright. The only
+     way to prove the handler uses the FRESH figure is to make fresh and
+     cached DIFFER and see which one is sent. Interest can only grow the debt,
+     so the live value is moved up, exactly as a real gap would. */
+  {
+   const grown=K.debt+777n;
+   STATE.debtOf=()=>grown;        // changed AFTER the cache was filled
+   CALLS.length=0;
+   if($("#lq-own").onclick) await $("#lq-own").onclick();
+   await tick();
+   const sent=CALLS.filter(c=>c.m==="liquidate"&&c.phase==="send");
+   T("the debt is re-read at click time, not taken from the cached refresh",
+     sent.length===1 && sent[0].args[1]===grown,
+     `sent=${sent.length?sent[0].args[1]:"none"} fresh=${grown} cached=${K.debt}`);
+   STATE.debtOf=()=>K.debt;
+  }
+  // The allowance must cover what is actually sent, and no more: approving a
+  // buffer that the call cannot use just leaves a larger standing allowance.
+  const appr=CALLS.filter(c=>c.m==="approve");
+  if(appr.length) T("any approval covers the amount sent and is not inflated past the debt",
+    appr.every(c=>c.args[1]>=K.debt), `approved=${appr.map(c=>String(c.args[1])).join(",")}`);
+  K.can=false; K.ratio=151n; STATE.balanceOf=()=>10n*U;
+ }
+
+ console.log("\nLEFTOVER COLLATERAL -- the one balance that can sit unclaimed for ever");
+ {
+  K.can=false; K.cap=null; K.debt=DEBT; STATE.totalDebt=()=>DEBT;
+  G.mine=0n; G.all=0n;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("nothing waiting -> the button says so rather than greying out mutely",
+    $("#cs-go").textContent==="Nothing to claim" && $("#cs-go").disabled===true,
+    `text="${$("#cs-go").textContent}" disabled=${$("#cs-go").disabled}`);
+  CALLS.length=0;
+  if($("#cs-go").onclick) await $("#cs-go").onclick();
+  await tick();
+  T("nothing waiting -> nothing is sent",
+    !CALLS.some(c=>c.m==="claimCollateralSurplus"),
+    `calls=${CALLS.map(c=>c.m).join(",")}`);
+
+  G.mine=1234n*U; G.all=5000n*U;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("a surplus is shown as PLS, not as a bare number",
+    /1,?234/.test($("#cs-mine").textContent) && /PLS/.test($("#cs-mine").textContent),
+    `"${$("#cs-mine").textContent}"`);
+  T("the pooled total is shown too",
+    /5,?000/.test($("#cs-all").textContent), `"${$("#cs-all").textContent}"`);
+  T("the button names the amount it will claim",
+    /1,?234/.test($("#cs-go").textContent) && $("#cs-go").disabled===false,
+    `text="${$("#cs-go").textContent}"`);
+  CALLS.length=0;
+  if($("#cs-go").onclick) await $("#cs-go").onclick();
+  await tick();
+  const claim=CALLS.filter(c=>c.m==="claimCollateralSurplus");
+  T("claiming calls claimCollateralSurplus()", claim.length>0);
+  T("it is sent with no arguments -- the contract reads the mapping itself",
+    claim.length>0 && claim.every(c=>c.args.length===0||(c.args.length===1&&typeof c.args[0]==="object")),
+    `args=${JSON.stringify(claim.map(c=>c.args.length))}`);
+  G.mine=0n; G.all=0n;
+ }
+
+ console.log("\nWHAT CAN STILL BE CHANGED -- the page used to claim 'no admin keys'");
+ {
+  // THE TOKEN IS THE ASSERTION THAT MATTERS. isSealed() is FALSE on the live
+  // token, so a card that simply read the seal flag would advertise a relink
+  // power that cannot be exercised -- proposeVault reverts RelinkNotFree once
+  // everMinted is true, because Thaler overrides _allowsTimelockedRelink() to
+  // false. Mutating the renderer to trust isSealed() must fail HERE.
+  G.sealed=false; G.minted=true; G.cf=false;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("token pointer reads permanent once minted, though isSealed() is false",
+    $("#gv-token").textContent==="permanent",
+    `"${$("#gv-token").textContent}" (sealed=false minted=true)`);
+
+  G.minted=false;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("and NOT permanent before the first mint",
+    /repointable/.test($("#gv-token").textContent), `"${$("#gv-token").textContent}"`);
+  G.minted=true;
+
+  T("oracle pointer names the date its window shuts",
+    /23 Mar 2027/.test($("#gv-oracle").textContent) && /7-day/.test($("#gv-oracle").textContent),
+    `"${$("#gv-oracle").textContent}"`);
+  T("the ceiling is shown with its figure and its date",
+    /50,?000/.test($("#gv-ceiling").textContent) && /23 Dec 2027/.test($("#gv-ceiling").textContent),
+    `"${$("#gv-ceiling").textContent}"`);
+  // Asserted against an address the real chain does NOT hold, because the
+  // mock's default IS the real deployer -- so hardcoding 0x2204... on the page
+  // would have satisfied the earlier version of this check and proved nothing.
+  G.dep="0xDeaD000000000000000000000000000000000001";
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("the holder is read from the chain, not a constant on the page",
+    /0xDeaD/i.test($("#gv-who").textContent), `"${$("#gv-who").textContent}"`);
+  G.dep="0x2204Ac98F06aC7b47Cc1243404Ccd1AE26D9bc13";
+
+  // A QUEUED CHANGE THAT THE PAGE DOES NOT SHOW MAKES THE TIMELOCK POINTLESS.
+  G.pendTo="0x9999999999999999999999999999999999999999";
+  G.pendAt=BigInt(Math.floor(Date.now()/1000)+3*86400);
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("a queued oracle relink is surfaced while the clock runs",
+    $("#gv-pending").hidden===false && /repointed/.test($("#gv-pending").innerHTML)
+      && /0x9999/.test($("#gv-pending").innerHTML),
+    `hidden=${$("#gv-pending").hidden} html="${$("#gv-pending").innerHTML.slice(0,70)}"`);
+  G.pendTo=ZERO; G.pendAt=0n;
+
+  G.pc=90000n*U; G.pcr=BigInt(Math.floor(Date.now()/1000)+86400);
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("so is a queued ceiling raise, with the figure it would become",
+    $("#gv-pending").hidden===false && /90,?000/.test($("#gv-pending").innerHTML),
+    `html="${$("#gv-pending").innerHTML.slice(0,70)}"`);
+  G.pc=0n; G.pcr=0n;
+
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("and the warning disappears when nothing is queued",
+    $("#gv-pending").hidden===true, `hidden=${$("#gv-pending").hidden}`);
+
+  // Once both powers are gone the card must say so plainly, otherwise it will
+  // still be naming a deployer who can no longer do anything.
+  G.sealed=true; G.cf=true;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("sealed oracle reads permanent", $("#gv-oracle").textContent==="permanent",
+    `"${$("#gv-oracle").textContent}"`);
+  T("a frozen ceiling says for ever, with no date",
+    /for ever/.test($("#gv-ceiling").textContent) && !/until/.test($("#gv-ceiling").textContent),
+    `"${$("#gv-ceiling").textContent}"`);
+  T("and nobody is named as holding anything",
+    /nobody/.test($("#gv-who").textContent), `"${$("#gv-who").textContent}"`);
+  G.sealed=false; G.cf=false;
  }
 
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));

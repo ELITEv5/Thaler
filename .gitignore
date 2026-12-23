@@ -9,4 +9,7 @@ broadcast/
 # the list is a changelog rather than a target.
 REVIEW.md
 REVIEW_TASKS.md
-app/ethers.umd.min.js
+# app/ethers.umd.min.js is NOW COMMITTED on purpose: the page loads it as a
+# sibling file so it needs no CDN, and verifying a hash in the HTML against a
+# file nobody can fetch would be theatre. Verified byte-identical to the
+# npm-published ethers@6.13.4 dist build.
