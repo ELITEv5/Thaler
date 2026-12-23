@@ -153,7 +153,7 @@ footer b{color:var(--ink-dim);font-weight:500}
     <p class="lead">You have no vault yet. Lock PLS as collateral and borrow THLR against it — a dollar-denominated coin you can spend or sell, while keeping your PLS.</p>
     <div class="out" style="margin:0">
      <div class="row"><span class="k">Anyone may open one</span><span class="num">no permission needed</span></div>
-     <div class="row"><span class="k">Minimum debt</span><span class="num">5.00 THLR</span></div>
+     <div class="row"><span class="k">Minimum debt</span><span class="num" id="minDebtRow">5.00 THLR</span></div>
      <div class="row"><span class="k">Minimum ratio</span><span class="num">150%</span></div>
      <div class="row"><span class="k">Liquidated below</span><span class="num">110%</span></div>
      <div class="row"><span class="k">Interest</span><span class="num">1.00% / year</span></div>
@@ -217,7 +217,7 @@ footer b{color:var(--ink-dim);font-weight:500}
    </div>
 
    <div data-p="borrow">
-    <p class="lead">Say how much THLR you want. Thaler works out the PLS you must lock.</p>
+    <p class="lead">Say how much THLR you want. Thaler works out the PLS you must lock. The smallest vault is just over 5 THLR.</p>
     <div class="field"><label>I want to borrow</label>
      <div class="inp"><input id="i-thlr" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>THLR</span></div></div>
     <div class="seg" id="safety" role="group" aria-label="Safety level">
@@ -382,6 +382,7 @@ const ABI={
   "function totalDebt() view returns (uint256)","function totalCollateral() view returns (uint256)",
   "function totalStabilityDeposits() view returns (uint256)",
   "function effectiveDebtCeiling() view returns (uint256)","function isUXSafe() view returns (bool)",
+  "function debtIndex() view returns (uint256)",
   "function getCompoundedStabilityDeposit(address) view returns (uint256)",
   "function getDepositorCollateralGain(address) view returns (uint256)"],
  lens:["function vaultInfo(address) view returns (uint256,uint256,uint256,uint256,uint64,uint64,bool)",
@@ -507,6 +508,28 @@ function depositToHealth(col,debt,px){
   return col>=need ? 0n : need-col;
 }
 
+/* ── MIN_DEBT after share rounding ───────────────────────────────────
+   ThalerVault stores debt as SHARES and _sharesForDebt floors, so the debt
+   that ends up existing is floor(floor(amount*1e18/index)*index/1e18). Once
+   the index has grown past 1.0 -- which happens with the first second of
+   interest -- a mint of exactly MIN_DEBT lands ONE WEI under it and the check
+   that exists to prevent dust positions rejects it. The contract says so at
+   ThalerVault.sol:1045. An interface that prints "minimum 5 THLR" and then
+   fails on 5 THLR is repeating a known trap, so compute the real floor. */
+const sharesFor =(amt,idx)=> (amt*U)/idx;
+const realizedOf=(sh ,idx)=> (sh*idx)/U;
+function minBorrowFor(haveShares,idx){
+  if(!idx||idx<=0n) idx=U;
+  const needShares=ceilDiv(MIN_DEBT*U,idx);
+  const add=needShares>haveShares?needShares-haveShares:0n;
+  let amt=ceilDiv(add*idx,U);
+  for(let i=0;i<4;i++){
+    if(realizedOf(haveShares+sharesFor(amt,idx),idx)>=MIN_DEBT) break;
+    amt+=1n;
+  }
+  return amt;
+}
+
 function note(k,h){ $("#msg").innerHTML=h?`<div class="msg ${k}">${h}</div>`:""; }
 const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 function reason(e){
@@ -526,9 +549,10 @@ async function refresh(){
  try{
   const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault), thlr=C(A.thlr,ABI.thlr);
   const orc=C(A.oracle,ABI.oracle);
-  const [pk,supply,td,tc,ceil,safe,n,spTot,peek,liq]=await Promise.all([
+  const [pk,supply,td,tc,ceil,safe,n,spTot,idx,peek,liq]=await Promise.all([
    lens.pokeStatus(), thlr.totalSupply(), vault.totalDebt(), vault.totalCollateral(),
    vault.effectiveDebtCeiling(), vault.isUXSafe(), lens.borrowerCount(), vault.totalStabilityDeposits(),
+   vault.debtIndex().catch(()=>U),
    orc.peekPriceView().catch(()=>[0n,0n]), orc.getLiquidationPrice().catch(()=>[0n,false])]);
   // ThalerVault._conservativePrice() is min(_safeMintPrice(), pendingTarget).
   // _safeMintPrice() advances the oracle, so its read-only mirror is
@@ -547,6 +571,10 @@ async function refresh(){
   S.liqIsSpot=!!(liq&&liq[1]&&liq[0]>0n);
   S.liqPrice=S.liqIsSpot?liq[0]:peekP;
   S.safe=safe; S.ceiling=ceil; S.totalDebt=td;
+  S.index=(idx&&idx>0n)?idx:U;
+  S.minBorrow=minBorrowFor(0n,S.index);
+  const mdr=$("#minDebtRow");
+  if(mdr) mdr.textContent=quant(S.minBorrow,6,true)+" THLR";
   $("#price").textContent=fUSD(pk[0],9);
   const pw=$("#pricewarn");
   if(pw){ pw.hidden=!S.pending;
@@ -739,7 +767,17 @@ function render(){
   // a line of text describing the absence of an action.
   if(pls>0n) rows.push(`<div class="big"><span class="k">You lock</span><span class="v">${fPLS(pls)}</span></div>`);
   rows.push(`<div class="big"><span class="k">You receive</span><span class="v">${fTHLR(thlr)}</span></div>`);
-  if(newDebt<MIN_DEBT) warn.push(["err",`Minimum debt is 5 THLR. Borrow at least ${fTHLR(MIN_DEBT-debt)}.`]);
+  {
+   const idx=S.index||U;
+   const haveShares=sharesFor(debt,idx);
+   if(realizedOf(haveShares+sharesFor(thlr,idx),idx)<MIN_DEBT){
+    const need=minBorrowFor(haveShares,idx);
+    // The true floor is 5 THLR plus a wei, which nobody can type. Round the
+    // suggestion up to six decimals so it is a number a person can use.
+    const usable=quant(need,6,true);
+    warn.push(["err",`Minimum debt is 5 THLR, and the contract stores debt as shares that round <b>down</b> — so a mint of exactly 5 lands one wei short and is rejected. Borrow <b>${usable}</b> or more. <a href="#" id="fixMin" style="color:inherit">Use ${usable}</a>`]);
+   }
+  }
   if(S.maxMint!==undefined&&debt===0n&&S.ceiling!==undefined&&S.totalDebt!==undefined&&S.totalDebt+thlr>S.ceiling)
    warn.push(["err","That exceeds the system borrowing limit."]);
   if(have&&S.native!==undefined&&pls>S.maxPls) warn.push(["err","More PLS than your wallet holds, once gas is allowed for."]);
@@ -779,6 +817,11 @@ function render(){
  box.hidden=false;
  box.innerHTML=rows.join("")+warn.map(w=>`<div class="msg ${w[0]}" style="margin:8px 0 0">${w[1]}</div>`).join("");
  if(tab==="borrow"&&signer) $("#go").textContent=borrowLabel();
+ const fm=$("#fixMin");
+ if(fm) fm.onclick=(e)=>{ if(e&&e.preventDefault) e.preventDefault();
+   const idx=S.index||U;
+   $("#i-thlr").value=quant(minBorrowFor(sharesFor(S.debt||0n,idx),idx),6,true);
+   recalc("thlr"); render(); };
  const pw=$("#plsWrap");
  if(pw){
   const need=toWei($("#i-pls").value)||0n;

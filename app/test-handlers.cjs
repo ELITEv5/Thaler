@@ -330,6 +330,44 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   T("no deposit transaction is sent", !depCall);
  }
 
+ console.log("\nMIN_DEBT AFTER SHARE ROUNDING -- exactly 5 THLR is rejected");
+ // ThalerVault stores debt as shares and _sharesForDebt floors, so once the
+ // index exceeds 1.0 a mint of exactly MIN_DEBT realises one wei short.
+ // Verified on-chain: mint(5e18) reverts DebtBelowMinimum, mint(5e18+1) does
+ // not. An interface printing "minimum 5 THLR" walks users into that.
+ {
+  const col=2000000n*U;
+  const IDX=1000002368721461187n;              // the live index when measured
+  STATE.vaultInfo=()=>[col,0n,(1n<<255n),0n,0n,0n,false];
+  STATE.debtIndex=()=>IDX;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  const bt=document.querySelectorAll("[role=tab]").find(b=>b.dataset.t==="borrow");
+  if(bt&&bt.onclick) bt.onclick();
+  const s155=document.querySelectorAll("#safety button").find(b=>b.dataset.r==="155");
+  if(s155&&s155.onclick) s155.onclick();
+  $("#i-thlr").value="5";
+  if($("#i-thlr").oninput) $("#i-thlr").oninput();
+  await tick();
+  const box=$("#preview").innerHTML||"";
+  T("exactly 5 THLR is flagged before sending", /lands one wei short/.test(box),
+    box.replace(/<[^>]+>/g,"").slice(-96));
+  const sug=/Borrow <b>([0-9.]+)<\/b>/.exec(box);
+  T("a typeable alternative is offered", !!sug, sug?sug[1]:"");
+  if(sug){
+   const amt=parseUnits(sug[1],18);
+   const shares=(amt*U)/IDX, realized=(shares*IDX)/U;
+   T("the suggestion actually clears MIN_DEBT", realized>=5n*U,
+     `realized=${formatUnits(realized,18)}`);
+   T("the suggestion is short enough to type", sug[1].split(".")[1].length<=6);
+  }
+  // and it must NOT fire for a comfortable amount
+  $("#i-thlr").value="6";
+  if($("#i-thlr").oninput) $("#i-thlr").oninput();
+  await tick();
+  T("6 THLR is not flagged", !/lands one wei short/.test($("#preview").innerHTML||""));
+ }
+
  console.log("\nTHE BUTTON MUST NAME THE TRANSACTION IT SENDS");
  {
   // already collateralised, no deposit required -> it is a mint, say so
