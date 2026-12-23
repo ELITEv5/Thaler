@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Thaler</title>
+<meta name="description" content="A soft-dollar synthetic minted only against locked collateral on PulseChain. No admin keys, no pause, no blacklist, no upgrade path.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#0D1014; --panel:#13171D; --panel-2:#171C23; --line:#232A33; --line-2:#2E3741;
+  --ink:#D7DBE0; --ink-dim:#8A929C; --ink-faint:#5D656F;
+  --ok:#4FB477; --warn:#D9A441; --bad:#D4635C; --accent:#D7DBE0;
+  --r:10px; --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{
+  background:var(--bg); color:var(--ink);
+  font:400 15px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  -webkit-font-smoothing:antialiased; padding-bottom:64px;
+}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+a{color:inherit}
+
+/* ── header ─────────────────────────────── */
+header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,16,20,.88);backdrop-filter:blur(12px);z-index:50}
+.hdr{display:flex;align-items:center;gap:14px;height:62px}
+.mark{width:28px;height:28px;flex:none;border-radius:50%}
+.brand{font-weight:600;letter-spacing:.02em;font-size:15px}
+.brand small{color:var(--ink-faint);font-weight:400;margin-left:7px;letter-spacing:.06em;font-size:11px}
+.spacer{flex:1}
+.pill{
+  font:500 12px/1 Inter;padding:7px 11px;border:1px solid var(--line-2);border-radius:999px;
+  color:var(--ink-dim);display:inline-flex;align-items:center;gap:7px;white-space:nowrap
+}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none}
+.dot.live{background:var(--ok)}
+.dot.bad{background:var(--bad)}
+button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+.btn{
+  font:500 14px/1 Inter;padding:11px 16px;border-radius:var(--r);border:1px solid var(--line-2);
+  background:var(--panel-2);transition:border-color .15s,background .15s;white-space:nowrap
+}
+.btn:hover:not(:disabled){border-color:#3C4752;background:#1C222A}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+.btn.primary{background:var(--ink);color:#0D1014;border-color:var(--ink);font-weight:600}
+.btn.primary:hover:not(:disabled){background:#fff;border-color:#fff}
+.btn.sm{padding:7px 11px;font-size:12.5px}
+
+/* ── layout ─────────────────────────────── */
+.grid{display:grid;gap:14px;margin-top:22px}
+@media(min-width:900px){.grid.two{grid-template-columns:1.15fr .85fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
+.card h2{font:600 12px/1 Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:16px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0}
+.row+.row{border-top:1px solid var(--line)}
+.row .k{color:var(--ink-dim);font-size:13.5px}
+.row .v{font-size:14px}
+.hint{color:var(--ink-faint);font-size:12.5px;line-height:1.55}
+
+/* ── price strip ────────────────────────── */
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:14px 0 0}
+.px{display:flex;align-items:baseline;gap:9px}
+.px b{font:500 22px/1 var(--mono);letter-spacing:-.02em}
+.px span{color:var(--ink-faint);font-size:12.5px}
+
+/* ── health ─────────────────────────────── */
+.hero{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+.ratio{font:500 42px/1 var(--mono);letter-spacing:-.03em}
+.ratio.ok{color:var(--ok)} .ratio.warn{color:var(--warn)} .ratio.bad{color:var(--bad)}
+.ratio small{font-size:17px;color:var(--ink-faint);margin-left:3px}
+.bar{height:5px;background:var(--line);border-radius:99px;overflow:hidden;margin:14px 0 8px}
+.bar i{display:block;height:100%;border-radius:99px;transition:width .4s ease,background .3s}
+.ticks{display:flex;justify-content:space-between;font:400 11px/1 var(--mono);color:var(--ink-faint)}
+
+/* ── tabs ───────────────────────────────── */
+.tabs{display:flex;gap:2px;background:var(--panel-2);padding:3px;border-radius:var(--r);margin-bottom:16px;overflow-x:auto}
+.tabs button{flex:1;padding:9px 6px;border-radius:7px;font:500 13px/1 Inter;color:var(--ink-dim);white-space:nowrap}
+.tabs button[aria-selected=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.field{margin:14px 0}
+.field label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-dim);margin-bottom:7px}
+.field label b{color:var(--ink-dim);font-weight:400;font-family:var(--mono);cursor:pointer}
+.field label b:hover{color:var(--ink)}
+.inp{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line-2);border-radius:var(--r);padding:0 13px;transition:border-color .15s}
+.inp:focus-within{border-color:#46525F}
+.inp input{flex:1;background:none;border:none;outline:none;color:var(--ink);font:500 17px/1 var(--mono);padding:13px 0;min-width:0}
+.inp input::-webkit-outer-spin-button,.inp input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.inp input[type=number]{-moz-appearance:textfield}
+.inp span{color:var(--ink-faint);font:500 13px/1 Inter;flex:none}
+.out{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:13px 15px;margin:14px 0;font-size:13px}
+.out .row{padding:5px 0;border:none!important}
+.msg{border-radius:var(--r);padding:11px 13px;font-size:13px;line-height:1.5;margin:12px 0;border:1px solid}
+.msg.err{background:rgba(212,99,92,.08);border-color:rgba(212,99,92,.3);color:#E8938D}
+.msg.ok{background:rgba(79,180,119,.08);border-color:rgba(79,180,119,.3);color:#7FCB9C}
+.msg.info{background:var(--panel-2);border-color:var(--line-2);color:var(--ink-dim)}
+.msg code{font-family:var(--mono);font-size:12px;word-break:break-all}
+
+footer{margin-top:40px;padding-top:22px;border-top:1px solid var(--line);color:var(--ink-faint);font-size:12.5px;line-height:1.7}
+footer b{color:var(--ink-dim);font-weight:500}
+.addr{font-family:var(--mono);font-size:11.5px;color:var(--ink-faint);word-break:break-all}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+
+<header>
+ <div class="wrap hdr">
+  <svg class="mark" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#0D1014"/><circle cx="100" cy="100" r="94" fill="none" stroke="#D7DBE0" stroke-width="5"/><g fill="#D7DBE0"><polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/><rect x="84" y="80" width="12" height="68"/><rect x="104" y="80" width="12" height="68"/></g></svg>
+  <div class="brand">Thaler<small>THLR</small></div>
+  <div class="spacer"></div>
+  <div class="pill" id="net"><i class="dot" id="netdot"></i><span id="nettxt">read-only</span></div>
+  <button class="btn" id="connect">Connect</button>
+ </div>
+</header>
+
+<div class="wrap">
+
+ <div class="strip">
+  <div class="px"><b class="num" id="price">—</b><span>USD / PLS</span></div>
+  <div class="px"><span>median age</span><b class="num" id="age" style="font-size:14px">—</b></div>
+  <div class="px"><span>committed vs target</span><b class="num" id="target" style="font-size:14px">—</b></div>
+  <button class="btn sm" id="poke" disabled>Poke oracle</button>
+ </div>
+ <p class="hint" style="margin-top:9px" id="pokehint">
+  Thaler ships with no keeper. The price advances only when somebody calls <code>poke()</code>, which anyone may do once every 30 minutes. A sparse caller is not a broken one — unconsumed step periods are still owed and the next call takes them.
+ </p>
+
+ <div class="grid two">
+
+  <div class="card">
+   <h2>Your position</h2>
+   <div id="nopos" class="msg info">Connect a wallet to open a vault. Any address can — there is no permission to request.</div>
+   <div id="pos" hidden>
+    <div class="hero">
+     <div>
+      <div class="ratio" id="cr">—<small>%</small></div>
+      <div class="hint" id="crlabel">collateral ratio</div>
+     </div>
+     <div style="flex:1;min-width:200px">
+      <div class="bar"><i id="barfill" style="width:0"></i></div>
+      <div class="ticks"><span>110% liquidation</span><span>150% mint floor</span><span>300%</span></div>
+     </div>
+    </div>
+    <div style="margin-top:18px">
+     <div class="row"><span class="k">Collateral</span><span class="v num" id="col">—</span></div>
+     <div class="row"><span class="k">Debt</span><span class="v num" id="debt">—</span></div>
+     <div class="row"><span class="k">Liquidation price</span><span class="v num" id="liqpx">—</span></div>
+     <div class="row"><span class="k">Available to borrow</span><span class="v num" id="maxmint">—</span></div>
+     <div class="row"><span class="k">THLR balance</span><span class="v num" id="bal">—</span></div>
+    </div>
+   </div>
+  </div>
+
+  <div class="card">
+   <h2>Act</h2>
+   <div class="tabs" role="tablist">
+    <button role="tab" aria-selected="true"  data-t="deposit">Deposit</button>
+    <button role="tab" aria-selected="false" data-t="borrow">Borrow</button>
+    <button role="tab" aria-selected="false" data-t="repay">Repay</button>
+    <button role="tab" aria-selected="false" data-t="withdraw">Withdraw</button>
+    <button role="tab" aria-selected="false" data-t="close">Close</button>
+   </div>
+
+   <div data-p="deposit">
+    <div class="field"><label>Amount <b data-max="pls">max</b></label>
+     <div class="inp"><input id="i-deposit" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>PLS</span></div></div>
+    <p class="hint">Locks PLS as collateral without borrowing. Collateral deposits are uncapped — only THLR creation is.</p>
+   </div>
+
+   <div data-p="borrow" hidden>
+    <div class="field"><label>Amount <b data-max="mint">max</b></label>
+     <div class="inp"><input id="i-borrow" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>THLR</span></div></div>
+    <p class="hint">Minimum debt is 5 THLR. A vault either carries none or carries at least that.</p>
+   </div>
+
+   <div data-p="repay" hidden>
+    <div class="field"><label>Amount <b data-max="debt">max</b></label>
+     <div class="inp"><input id="i-repay" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>THLR</span></div></div>
+    <p class="hint">Partial repayment cannot leave less than 5 THLR outstanding. To clear the rest, use Close.</p>
+   </div>
+
+   <div data-p="withdraw" hidden>
+    <div class="field"><label>Amount <b data-max="col">max</b></label>
+     <div class="inp"><input id="i-withdraw" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>PLS</span></div></div>
+    <p class="hint">Blocked for five minutes after any deposit, and only down to the 150% ratio.</p>
+   </div>
+
+   <div data-p="close" hidden>
+    <p class="hint">Repays the whole debt and returns all collateral in one transaction. Requires a THLR balance at least equal to the debt, plus a small allowance buffer for interest accruing between approval and execution.</p>
+   </div>
+
+   <div id="preview" class="out" hidden></div>
+   <div id="msg"></div>
+   <button class="btn primary" id="go" style="width:100%" disabled>Connect wallet</button>
+  </div>
+ </div>
+
+ <div class="grid two">
+  <div class="card">
+   <h2>Stability Pool</h2>
+   <div class="row"><span class="k">Your deposit</span><span class="v num" id="sp-mine">—</span></div>
+   <div class="row"><span class="k">Claimable collateral</span><span class="v num" id="sp-gain">—</span></div>
+   <div class="row"><span class="k">Pool size</span><span class="v num" id="sp-size">—</span></div>
+   <div class="row"><span class="k">Share of total debt</span><span class="v num" id="sp-cover">—</span></div>
+   <div class="field"><label>Deposit or withdraw <b data-max="sp">max</b></label>
+    <div class="inp"><input id="i-sp" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>THLR</span></div></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <button class="btn" id="sp-in"  disabled style="flex:1">Deposit</button>
+    <button class="btn" id="sp-out" disabled style="flex:1">Withdraw</button>
+    <button class="btn" id="sp-claim" disabled style="flex:1">Claim</button>
+   </div>
+   <p class="hint" style="margin-top:12px">
+    Depositors absorb liquidation losses first and are paid from the liquidation discount plus a share of interest. Deposits are uncapped, so <b>returns fall as more depositors arrive</b>. A ten-minute cooldown applies to withdrawals.
+   </p>
+  </div>
+
+  <div class="card">
+   <h2>System</h2>
+   <div class="row"><span class="k">THLR supply</span><span class="v num" id="s-supply">—</span></div>
+   <div class="row"><span class="k">Total debt</span><span class="v num" id="s-debt">—</span></div>
+   <div class="row"><span class="k">Effective ceiling</span><span class="v num" id="s-ceiling">—</span></div>
+   <div class="row"><span class="k">Ceiling used</span><span class="v num" id="s-used">—</span></div>
+   <div class="row"><span class="k">Total collateral</span><span class="v num" id="s-col">—</span></div>
+   <div class="row"><span class="k">Open vaults</span><span class="v num" id="s-vaults">—</span></div>
+   <div class="row"><span class="k">Minting</span><span class="v num" id="s-safe">—</span></div>
+   <p class="hint" style="margin-top:12px">
+    The ceiling caps THLR <b>creation</b>. Collateral and Stability Pool deposits are uncapped, so it is not a bound on what is at risk.
+   </p>
+  </div>
+ </div>
+
+ <footer>
+  <p><b>No admin keys, no pause, no blacklist, no upgrade path.</b> Nobody can freeze this, including its author. If the oracle is stale, poke it. If your ratio falls below 110%, anyone may liquidate you and will be paid to do so.</p>
+  <p style="margin-top:12px" class="addr" id="addrs"></p>
+ </footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.13.4/ethers.umd.min.js"></script>
+<script>
+(()=>{
+"use strict";
+const E = window.ethers;
+const CHAIN = 369n, CHAIN_HEX = "0x171";
+const RPC = "https://rpc.pulsechain.com";
+const A = {
+  thlr:   "0x42120CaeAeB97FF51A43d9d94f907b2305D18985",
+  oracle: "0x2d90F379CF56897E8CA2E4e67A4F5c872F03610a",
+  vault:  "0xdb6F36dA27483D9DC572c7B4904456b482ae200f",
+  sorted: "0x7bD7b6866A238eA8F9A2Ad712320baeEC4c8c8e7",
+  lens:   "0xF4fa1E2394Ad6bd3a1669067001839b096235355",
+};
+const Z = "0x0000000000000000000000000000000000000000";
+
+const ABI = {
+  vault:[
+   "function depositPLS(address,address) payable",
+   "function mint(uint256,address,address)",
+   "function repay(uint256,address,address)",
+   "function withdrawPLS(uint256,address,address)",
+   "function closeVault()",
+   "function provideToStabilityPool(uint256)",
+   "function withdrawFromStabilityPool(uint256)",
+   "function claimCollateralGain()",
+   "function totalDebt() view returns (uint256)",
+   "function totalCollateral() view returns (uint256)",
+   "function totalStabilityDeposits() view returns (uint256)",
+   "function effectiveDebtCeiling() view returns (uint256)",
+   "function isUXSafe() view returns (bool)",
+   "function getCompoundedStabilityDeposit(address) view returns (uint256)",
+   "function getDepositorCollateralGain(address) view returns (uint256)",
+   "function debtOf(address) view returns (uint256)",
+  ],
+  lens:[
+   "function vaultInfo(address) view returns (uint256,uint256,uint256,uint256,uint64,uint64,bool)",
+   "function maxMint(address) view returns (uint256)",
+   "function pokeStatus() view returns (uint256,uint256,uint256,bool,uint256,uint256,uint256,bool)",
+   "function getStabilityPoolStats() view returns (uint256,uint256,uint256,uint128,uint128)",
+   "function borrowerCount() view returns (uint256)",
+  ],
+  oracle:["function poke()","function medianAge() view returns (uint256)"],
+  thlr:[
+   "function balanceOf(address) view returns (uint256)",
+   "function totalSupply() view returns (uint256)",
+   "function approve(address,uint256) returns (bool)",
+   "function allowance(address,address) view returns (uint256)",
+  ],
+};
+
+const ro = new E.JsonRpcProvider(RPC, {chainId:369, name:"pulsechain"});
+let signer=null, me=null, tab="deposit", S={};
+const $ = s=>document.querySelector(s);
+const C = (a,abi,p)=>new E.Contract(a,abi,p||ro);
+
+/* ── formatting (BigInt only; never parse amounts as float) ─────────── */
+const U = 10n**18n;
+function fmt(v,dp=2){
+  if(v===undefined||v===null) return "—";
+  const n = Number(E.formatUnits(v,18));
+  if(n===0) return "0";
+  if(n<0.0001) return n.toExponential(2);
+  return n.toLocaleString("en-US",{minimumFractionDigits:dp,maximumFractionDigits:dp});
+}
+const fPLS  = v=>fmt(v,v!==undefined&&v<10n**21n?4:0)+" PLS";
+const fTHLR = v=>fmt(v,2)+" THLR";
+function fUSD(p){ // 1e18-scaled USD per PLS
+  if(!p) return "—";
+  const n = Number(E.formatUnits(p,18));
+  return "$"+n.toFixed(n<0.001?9:4).replace(/0+$/,"").replace(/\.$/,"");
+}
+function fDur(s){
+  s = Number(s);
+  if(!isFinite(s)||s<0) return "—";
+  if(s<60) return s+"s";
+  if(s<3600) return Math.floor(s/60)+"m";
+  if(s<86400) return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m";
+  return Math.floor(s/86400)+"d";
+}
+const MAXU = (1n<<256n)-1n;
+function fRatio(r){
+  if(r===undefined||r===null) return "—";
+  if(r>=MAXU/2n) return "∞";
+  return (Number(r)).toFixed(0);
+}
+/** Parse a decimal string to wei without ever touching Number. */
+function toWei(s){
+  s = String(s==null?"":s).trim();
+  if(!s||!/^\d*\.?\d*$/.test(s)) return null;
+  try{ const v = E.parseUnits(s||"0",18); return v<0n?null:v; }catch{ return null; }
+}
+
+function note(kind,html){ $("#msg").innerHTML = html?`<div class="msg ${kind}">${html}</div>`:""; }
+const esc = s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function reason(e){
+  const s = e?.shortMessage||e?.info?.error?.message||e?.reason||e?.message||String(e);
+  const m = /reverted with custom error '([^']+)'|reason="([^"]+)"|execution reverted:?\s*([^"]*)/.exec(s);
+  const r = (m&&(m[1]||m[2]||m[3])||"").trim();
+  if(/user rejected|ACTION_REJECTED/i.test(s)) return "Rejected in wallet.";
+  return r || s.slice(0,180);
+}
+
+/* ── read ──────────────────────────────────────────────────────────── */
+async function refresh(){
+  try{
+    const lens  = C(A.lens,ABI.lens), vault = C(A.vault,ABI.vault), thlr = C(A.thlr,ABI.thlr);
+    const [pk, spStats, supply, td, tc, ceil, safe, n] = await Promise.all([
+      lens.pokeStatus(), lens.getStabilityPoolStats(), thlr.totalSupply(),
+      vault.totalDebt(), vault.totalCollateral(), vault.effectiveDebtCeiling(),
+      vault.isUXSafe(), lens.borrowerCount(),
+    ]);
+    S.price = pk[0]; S.target = pk[1]; S.pokeable = pk[3]; S.untilPoke = pk[4];
+    S.mintable = pk[7]; S.ceiling = ceil; S.totalDebt = td;
+
+    $("#price").textContent = fUSD(pk[0]);
+    $("#age").textContent   = fDur(pk[2]);
+    // pendingTarget() is 0 when no move is pending — not a price of zero.
+    $("#target").textContent= (pk[1]===0n||pk[1]===pk[0]) ? "at target" : fUSD(pk[0])+" → "+fUSD(pk[1]);
+    const pokeBtn = $("#poke");
+    pokeBtn.disabled = !(signer && pk[3]);
+    pokeBtn.textContent = pk[3] ? "Poke oracle" : "Poke in "+fDur(pk[4]);
+
+    $("#s-supply").textContent  = fTHLR(supply);
+    $("#s-debt").textContent    = fTHLR(td);
+    $("#s-ceiling").textContent = fTHLR(ceil);
+    $("#s-used").textContent    = ceil>0n ? (Number(td*10000n/ceil)/100).toFixed(1)+"%" : "—";
+    $("#s-col").textContent     = fPLS(tc);
+    $("#s-vaults").textContent  = String(n);
+    $("#s-safe").textContent    = safe ? "open" : "paused — oracle stale";
+    $("#s-safe").style.color    = safe ? "var(--ok)" : "var(--warn)";
+
+    S.spTotal = spStats[0];
+    $("#sp-size").textContent  = fTHLR(spStats[0]);
+    $("#sp-cover").textContent = td>0n ? (Number(spStats[0]*10000n/td)/100).toFixed(1)+"%" : "—";
+
+    if(me) await refreshMe();
+    renderPreview();
+  }catch(e){ console.error(e); note("err","Could not read chain state. "+esc(reason(e))); }
+}
+
+async function refreshMe(){
+  const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault), thlr=C(A.thlr,ABI.thlr);
+  const [vi, mm, bal, spMine, spGain] = await Promise.all([
+    lens.vaultInfo(me), lens.maxMint(me), thlr.balanceOf(me),
+    vault.getCompoundedStabilityDeposit(me).catch(()=>0n),
+    vault.getDepositorCollateralGain(me).catch(()=>0n),
+  ]);
+  S.col=vi[0]; S.debt=vi[1]; S.cr=vi[2]; S.maxMint=mm; S.bal=bal; S.spMine=spMine;
+  $("#nopos").hidden = true; $("#pos").hidden = false;
+
+  const cr = vi[2], inf = cr>=MAXU/2n;
+  $("#cr").innerHTML = fRatio(cr)+(inf?"":"<small>%</small>");
+  const crn = inf?999:Number(cr);
+  const cls = vi[1]===0n ? "" : crn<110?"bad":crn<150?"warn":"ok";
+  $("#cr").className = "ratio "+cls;
+  $("#crlabel").textContent = vi[1]===0n ? "no debt" :
+    crn<110 ? "liquidatable by anyone, right now" :
+    crn<150 ? "below the mint floor — cannot borrow more" : "collateral ratio";
+  const pct = Math.max(0,Math.min(100,(crn-110)/(300-110)*100));
+  const fill = $("#barfill");
+  fill.style.width = (vi[1]===0n?100:pct)+"%";
+  fill.style.background = vi[1]===0n?"var(--line-2)":crn<110?"var(--bad)":crn<150?"var(--warn)":"var(--ok)";
+
+  $("#col").textContent = fPLS(vi[0]);
+  $("#debt").textContent = fTHLR(vi[1]);
+  $("#maxmint").textContent = fTHLR(mm);
+  $("#bal").textContent = fTHLR(bal);
+  // liquidation price: debt*110 / (collateral*100), carried to 1e18
+  $("#liqpx").textContent = (vi[0]>0n && vi[1]>0n)
+    ? fUSD(vi[1]*110n*U/(vi[0]*100n)) + "  ("+(crn<110?"breached":"−"+(100-110/crn*100).toFixed(1)+"%")+")"
+    : "—";
+
+  $("#sp-mine").textContent = fTHLR(spMine);
+  $("#sp-gain").textContent = fPLS(spGain);
+  for(const id of ["#sp-in","#sp-out","#sp-claim"]) $(id).disabled = !signer;
+  $("#sp-claim").disabled = !signer || spGain===0n;
+}
+
+/* ── preview: states the exact consequence before you sign ─────────── */
+function renderPreview(){
+  const box=$("#preview");
+  if(!me||S.col===undefined){box.hidden=true;return;}
+  const v = toWei($("#i-"+tab)?.value);
+  if(tab==="close"){
+    box.hidden = !(S.debt>0n);
+    if(S.debt>0n) box.innerHTML =
+      `<div class="row"><span class="k">Burns</span><span class="num">${fTHLR(S.debt)}</span></div>`+
+      `<div class="row"><span class="k">Returns</span><span class="num">${fPLS(S.col)}</span></div>`;
+    return;
+  }
+  if(!v||v===0n){box.hidden=true;return;}
+  let col=S.col||0n, debt=S.debt||0n;
+  if(tab==="deposit") col+=v; else if(tab==="withdraw") col-=v;
+  else if(tab==="borrow") debt+=v; else if(tab==="repay") debt-=v;
+  if(col<0n||debt<0n){box.hidden=true;return;}
+  const price=S.price||0n;
+  // ratio = collateral * price * 100 / (1e18 * debt), all BigInt, no float anywhere.
+  const after = (price>0n && debt>0n) ? (col*price*100n)/(U*debt) : null;
+  box.hidden=false;
+  box.innerHTML =
+   `<div class="row"><span class="k">Collateral after</span><span class="num">${fPLS(col)}</span></div>`+
+   `<div class="row"><span class="k">Debt after</span><span class="num">${fTHLR(debt)}</span></div>`+
+   `<div class="row"><span class="k">Ratio after</span><span class="num">${debt===0n?"∞":after+"%"}</span></div>`+
+   (debt>0n&&col>0n?`<div class="row"><span class="k">Liquidation price after</span><span class="num">${fUSD(debt*110n*U/(col*100n))}</span></div>`:"");
+}
+
+/* ── write ─────────────────────────────────────────────────────────── */
+async function send(label, fn, value){
+  note("info","Simulating …");
+  try{
+    await fn.staticCall(...(value!==undefined?[{value}]:[]));
+  }catch(e){ note("err","<b>Would revert.</b> "+esc(reason(e))+" — nothing was sent."); return; }
+  note("info","Confirm in your wallet …");
+  try{
+    const tx = await fn.send(...(value!==undefined?[{value}]:[]));
+    note("info",`Submitted. <code>${tx.hash}</code>`);
+    const r = await tx.wait();
+    note("ok",`${esc(label)} confirmed in block ${r.blockNumber}. <code>${tx.hash}</code>`);
+    await refresh();
+  }catch(e){ note("err",esc(reason(e))); }
+}
+const vaultW = ()=>C(A.vault,ABI.vault,signer);
+const thlrW  = ()=>C(A.thlr,ABI.thlr,signer);
+
+async function ensureAllowance(amount){
+  const t = thlrW();
+  const cur = await t.allowance(me,A.vault);
+  if(cur>=amount) return true;
+  note("info","Approving THLR … this is an allowance, not a payment.");
+  try{ const tx = await t.approve(A.vault,amount); await tx.wait(); return true; }
+  catch(e){ note("err",esc(reason(e))); return false; }
+}
+
+async function act(){
+  if(!signer) return connect();
+  const raw = $("#i-"+tab)?.value, v = toWei(raw);
+  const V = vaultW();
+  if(tab==="close"){
+    if(!S.debt||S.debt===0n) return note("err","No debt to close.");
+    // Disclosed buffer: interest accrues between approval and execution.
+    const buf = S.debt/1000n + 1000000000000n;
+    if(!await ensureAllowance(S.debt+buf)) return;
+    return send("Close", V.closeVault.bind(V));
+  }
+  if(v===null) return note("err","Enter a valid amount.");
+  if(v===0n)   return note("err","Amount must be above zero.");
+  if(tab==="deposit")  return send("Deposit", V.depositPLS.bind(V,Z,Z), v);
+  if(tab==="borrow")   return send("Borrow",  V.mint.bind(V,v,Z,Z));
+  if(tab==="withdraw") return send("Withdraw",V.withdrawPLS.bind(V,v,Z,Z));
+  if(tab==="repay"){
+    if(!await ensureAllowance(v)) return;
+    return send("Repay", V.repay.bind(V,v,Z,Z));
+  }
+}
+
+/* ── wallet ────────────────────────────────────────────────────────── */
+async function connect(){
+  const eth = window.ethereum;
+  if(!eth) return note("err","No browser wallet found. Thaler needs an injected wallet such as Rabby or MetaMask.");
+  try{
+    await eth.request({method:"eth_requestAccounts"});
+    let cid = BigInt(await eth.request({method:"eth_chainId"}));
+    if(cid!==CHAIN){
+      note("info","Switching to PulseChain …");
+      try{ await eth.request({method:"wallet_switchEthereumChain",params:[{chainId:CHAIN_HEX}]}); }
+      catch(e){
+        if(e?.code===4902){
+          await eth.request({method:"wallet_addEthereumChain",params:[{
+            chainId:CHAIN_HEX,chainName:"PulseChain",nativeCurrency:{name:"Pulse",symbol:"PLS",decimals:18},
+            rpcUrls:[RPC],blockExplorerUrls:["https://scan.pulsechain.com"]}]});
+        } else throw e;
+      }
+      cid = BigInt(await eth.request({method:"eth_chainId"}));
+    }
+    if(cid!==CHAIN) return note("err","Wrong network. Thaler is on PulseChain (369).");
+    const bp = new E.BrowserProvider(eth);
+    signer = await bp.getSigner(); me = await signer.getAddress();
+    $("#connect").textContent = me.slice(0,6)+"…"+me.slice(-4);
+    $("#netdot").className="dot live"; $("#nettxt").textContent="PulseChain";
+    $("#go").disabled=false; $("#go").textContent="Review";
+    note("");
+    await refresh();
+  }catch(e){ note("err",esc(reason(e))); }
+}
+
+/* ── wiring ────────────────────────────────────────────────────────── */
+$("#connect").onclick = connect;
+$("#go").onclick = act;
+$("#poke").onclick = ()=>{ const o=C(A.oracle,ABI.oracle,signer); send("Poke",o.poke.bind(o)); };
+$("#sp-in").onclick = async()=>{ const v=toWei($("#i-sp").value); if(!v) return note("err","Enter an amount.");
+  if(!await ensureAllowance(v)) return; const V=vaultW(); send("Pool deposit",V.provideToStabilityPool.bind(V,v)); };
+$("#sp-out").onclick = ()=>{ const v=toWei($("#i-sp").value); if(!v) return note("err","Enter an amount.");
+  const V=vaultW(); send("Pool withdrawal",V.withdrawFromStabilityPool.bind(V,v)); };
+$("#sp-claim").onclick = ()=>{ const V=vaultW(); send("Claim",V.claimCollateralGain.bind(V)); };
+
+document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{
+  tab=b.dataset.t;
+  document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute("aria-selected",String(x===b)));
+  document.querySelectorAll('[data-p]').forEach(p=>p.hidden = p.dataset.p!==tab);
+  $("#go").textContent = {deposit:"Deposit",borrow:"Borrow",repay:"Repay",withdraw:"Withdraw",close:"Close vault"}[tab];
+  note(""); renderPreview();
+});
+document.querySelectorAll("input[id^=i-]").forEach(i=>i.oninput=renderPreview);
+document.querySelectorAll("[data-max]").forEach(b=>b.onclick=()=>{
+  const m={pls:null,mint:S.maxMint,debt:S.debt,col:S.col,sp:S.bal}[b.dataset.max];
+  const t={mint:"#i-borrow",debt:"#i-repay",col:"#i-withdraw",sp:"#i-sp"}[b.dataset.max];
+  if(m!==undefined&&m!==null&&t){ $(t).value=E.formatUnits(m,18); renderPreview(); }
+});
+$("#addrs").textContent =
+  `THLR ${A.thlr} · Vault ${A.vault} · Oracle ${A.oracle} · Lens ${A.lens} · SortedVaults ${A.sorted}`;
+
+if(window.ethereum){
+  window.ethereum.on?.("accountsChanged",()=>location.reload());
+  window.ethereum.on?.("chainChanged",()=>location.reload());
+}
+refresh();
+setInterval(refresh,30000);
+})();
+</script>
+</body>
+</html>
