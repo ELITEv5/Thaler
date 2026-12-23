@@ -199,6 +199,57 @@ line lands in shell history and in the process table. `.gitignore` covers
 `.env` and the abort conditions below check it, but the sound position is that
 the file should not exist.
 
+### A browser wallet (MetaMask, Rabby), and how to rehearse it
+
+forge 1.7.1 can sign through a browser extension. It starts a local server,
+opens a page, and you connect the wallet to it:
+
+```sh
+forge script script/DeployThaler.s.sol:DeployThaler \
+  --rpc-url https://pulsechain-rpc.publicnode.com \
+  --browser \
+  --sender 0x<your deployer address>
+```
+
+This keeps the key in the wallet, which is its whole advantage over a
+keystore. **forge warns about it on every run** — "Browser wallet is still in
+early development. Use with caution!" — and that warning lands harder here
+than it would elsewhere, because this deployment is eight sequential
+transactions whose addresses depend on an uninterrupted nonce sequence. A
+signer that drops out on transaction five does not fail cleanly. It leaves
+contracts deployed and unlinked, and the remedy is starting over at new
+addresses.
+
+If the browser wallet merely *holds* a hardware account — Rabby and MetaMask
+both can — use `--ledger`/`--trezor` against that address instead and skip all
+of this. Check the account's source in the wallet's own address list first.
+
+Otherwise, rehearse the signer before trusting it with the deployment:
+
+```sh
+forge script script/RehearseSigner.s.sol:RehearseSigner \
+  --rpc-url https://pulsechain-rpc.publicnode.com \
+  --browser \
+  --sender 0x<a DIFFERENT wallet> \
+  --broadcast
+```
+
+Three sequential 1-wei self-sends through the same `vm.startBroadcast()` path
+the deployment uses, so it tests forge's broadcast sequencing and the wallet's
+repeated-confirm behaviour rather than a single handshake. It costs the gas for
+three transfers.
+
+**Rehearse from a different wallet.** Every address you compute under *Know
+your addresses before you broadcast* below holds only while the deploy key is
+at nonce 0, and the rehearsal spends three nonces. `RehearseSigner` refuses any sender with no transaction history
+for exactly this reason — a wallet at nonce 0 might be the deploy wallet — so
+if it reverts with that message from the address you meant to rehearse with,
+send one ordinary transaction from it first.
+
+There is no testnet rehearsal of `DeployThaler` itself: the oracle constructor
+requires three PulseX pools clearing `MIN_RESERVE_USD` of real depth, and those
+exist only on mainnet. The signer is the only part that can be rehearsed.
+
 ### Use two wallets, and fund them differently
 
 **The deploying key should deploy and then seal. Nothing else.** It needs no
