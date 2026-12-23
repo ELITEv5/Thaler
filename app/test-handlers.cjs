@@ -129,13 +129,16 @@ const ethereum={ // minimal injected-wallet mock, already on PulseChain
   }, on(){} };
 global.window={ethers, ethereum, location:{reload(){}}};
 global.document=document; global.console=console;
-global.setInterval=()=>0; global.setTimeout=(f)=>{ return 0; };
+global.setInterval=()=>0;
+global.setTimeout=(f)=>{ Promise.resolve().then(()=>{ try{ f&&f(); }catch(e){ console.error(e); } }); return 0; };
+global.clearTimeout=()=>{};
 global.E=ethers;
 
 /* ── load the page's real script ──────────────────────────────────── */
 const vm=require("vm");
 const ctx={window:global.window, document, console, setInterval:()=>0,
-  setTimeout:(f)=>0, Promise, BigInt, Number, String, Object, Array, Math, JSON,
+  setTimeout:global.setTimeout, clearTimeout:global.clearTimeout,
+  Promise, BigInt, Number, String, Object, Array, Math, JSON,
   RegExp, Error, parseFloat, parseInt, isFinite};
 ctx.globalThis=ctx;
 vm.createContext(ctx);
@@ -144,6 +147,11 @@ const DEBT   = 5000000123456789000n;   // 5.000000123456789 THLR -- a 7th decima
 const COL    = 2000000n*U;
 const PRICE  = 4994865772547n;
 const MINDEBT= 5n*U;
+const ZERO="0x"+"0".repeat(40);
+const K={ fee:50n, debt:DEBT, cap:null, can:false, ratio:151n,
+          who:"0x2222222222222222222222222222222222222222",
+          prev:"0x3333333333333333333333333333333333333333",
+          next:"0x4444444444444444444444444444444444444444" };
 
 STATE={ __me:"0x1111111111111111111111111111111111111111", __native:3000000n*U,
   pokeStatus:()=>[PRICE,0n,60n,false,100n,0n,0n,true],
@@ -153,7 +161,24 @@ STATE={ __me:"0x1111111111111111111111111111111111111111", __native:3000000n*U,
   vaultInfo:()=>[COL,DEBT,200n,0n,0n,0n,true],
   maxMint:()=>100n*U, repayToHealth:()=>0n, balanceOf:()=>10n*U,
   getCompoundedStabilityDeposit:()=>0n, getDepositorCollateralGain:()=>0n,
-  allowance:()=>(1n<<200n), approve:()=>({wait:async()=>({})}) };
+  allowance:()=>(1n<<200n), approve:()=>({wait:async()=>({})}),
+  // the redeemer / liquidator reads. Mutable so a test can move the world.
+  redemptionFeeBps:()=>K.fee,
+  debtOf:()=>K.debt,
+  riskiestVaults:()=>[K.who],
+  isLiquidatable:()=>[K.can,K.ratio,false],
+  // Mirrors ThalerLens.redemptionPlan for a single vault, INCLUDING the rule
+  // that makes the cap non-monotonic: asking for the whole debt closes the
+  // vault and draws all of it, while asking for a wei less is a partial and
+  // gets trimmed back to leave MIN_DEBT. A mock that just clamped would have
+  // agreed with a clamping preview and proved nothing.
+  redemptionPlan:(amt)=>{
+    const debt=K.debt;
+    let cancel = amt<debt ? amt : debt;
+    if(cancel<debt && debt-cancel<MINDEBT) cancel = debt>MINDEBT ? debt-MINDEBT : 0n;
+    if(K.cap!==null && cancel>K.cap) cancel=K.cap;
+    return [cancel, cancel>0n&&cancel<debt?K.who:ZERO, K.prev, K.next, 7n];
+  } };
 
 try{ vm.runInContext(script, ctx); }
 catch(e){ console.error("FAIL: page script threw on load:", e.message); process.exit(1); }
@@ -392,6 +417,151 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
   await tick();
   const l2=$("#go").textContent;
   T("a real deposit -> the button says so", /Add .* & borrow|Deposit & borrow/.test(l2), `"${l2}"`);
+ }
+
+ console.log("\nREDEEM -- the planner decides the amount, never a cached cap");
+ {
+  // Mirrors the live deployment at the time of writing: 6.000053957 of debt
+  // against a 5 THLR minimum, so a partial can only ever draw 1.000053957
+  // however much more you ask for -- unless you ask for ALL of it, which
+  // closes the vault and draws the lot.
+  K.debt=6000053957229934116n; K.cap=null; K.fee=50n; K.can=false; K.ratio=151n;
+  const TRIM=K.debt-MINDEBT;
+  STATE.vaultInfo=()=>[COL,K.debt,200n,0n,0n,0n,true];
+  STATE.balanceOf=()=>10n*U;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+
+  for(const id of ["rd-fee","rd-cap","rd-target","i-redeem","rd-out","rd-msg","rd-go",
+                   "lq-who","lq-ratio","lq-px","lq-state","lq-pool","lq-own","lq-msg"])
+    T(`#${id} is rendered`, !!$("#"+id));
+
+  T("the fee is shown as a percentage", /0\.50%/.test($("#rd-fee").textContent||""),
+    `"${$("#rd-fee").textContent}"`);
+
+  // Ask for 3 of a 6.00005 debt. The walk trims to leave the 5 THLR minimum,
+  // so only 1.00005 is drawable -- a clamping preview would have said 3.
+  $("#i-redeem").value="3";
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  T("before the quote lands the box promises nothing",
+    /Working out/.test($("#rd-out").innerHTML||"")
+      && !/You receive/.test($("#rd-out").innerHTML||""),
+    `box="${($("#rd-out").innerHTML||"").replace(/<[^>]*>/g," ").replace(/\s+/g," ").slice(0,70)}"`);
+  await tick();
+  T("a partial is reported as capped, at the planner's figure",
+    /can only draw/.test($("#rd-out").innerHTML||"")
+      && new RegExp(formatUnits(TRIM,18).slice(0,4).replace(".","\\.")).test($("#rd-out").innerHTML),
+    `box="${($("#rd-out").textContent||"").replace(/\s+/g," ").slice(0,90)}"`);
+
+  CALLS.length=0;
+  if($("#rd-go").onclick) await $("#rd-go").onclick();
+  await tick();
+  const rd=CALLS.find(c=>c.m==="redeem"&&c.phase==="sim");
+  T("redeem() was called", !!rd);
+  if(rd){
+   T("it carries the TRIMMED figure, not the typed one", rd.args[0]===TRIM,
+     `sent=${formatUnits(rd.args[0],18)} trimmed=${formatUnits(TRIM,18)} typed=3`);
+   T("maxFeeBps is the quote itself", rd.args[2]===K.fee, `maxFeeBps=${rd.args[2]}`);
+   T("the planner's hints are passed through, not zero",
+     rd.args[3]===K.prev&&rd.args[4]===K.next, `prev=${rd.args[3]} next=${rd.args[4]}`);
+  }
+
+  // THE NON-MONOTONIC CASE: ask for the whole debt and the vault closes, so
+  // MORE is drawable than for any smaller request. A cached cap cannot
+  // express this, which is exactly why the quote is live.
+  $("#i-redeem").value=formatUnits(K.debt,18);
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  await tick();
+  T("asking for the WHOLE debt is not reported as capped",
+    !/can only draw/.test($("#rd-out").innerHTML||""),
+    `box="${($("#rd-out").textContent||"").replace(/\s+/g," ").slice(0,90)}"`);
+  CALLS.length=0;
+  if($("#rd-go").onclick) await $("#rd-go").onclick();
+  await tick();
+  const rdFull=CALLS.find(c=>c.m==="redeem"&&c.phase==="sim");
+  T("and it draws MORE than the trimmed partial would",
+    !!rdFull && rdFull.args[0]===K.debt && rdFull.args[0]>TRIM,
+    rdFull?`sent=${formatUnits(rdFull.args[0],18)} vs trimmed ${formatUnits(TRIM,18)}`:"no call");
+
+  // Nothing drawable -> nothing sent at all.
+  K.cap=0n;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  $("#i-redeem").value="1";
+  if($("#i-redeem").oninput) $("#i-redeem").oninput();
+  await tick();
+  CALLS.length=0;
+  if($("#rd-go").onclick) await $("#rd-go").onclick();
+  await tick();
+  T("nothing drawable -> no redeem transaction",
+    !CALLS.some(c=>c.m==="redeem"), `calls=${CALLS.map(c=>c.m).join(",")}`);
+  T("and it says why", /Nothing can be redeemed/.test($("#rd-msg").innerHTML||""));
+  K.cap=null; K.debt=DEBT; STATE.vaultInfo=()=>[COL,DEBT,200n,0n,0n,0n,true];
+ }
+
+ console.log("\nLIQUIDATE -- refuses the cases the contract would refuse");
+ {
+  // healthy riskiest vault -> buttons dead, nothing sent
+  K.can=false; K.ratio=151n; K.who="0x2222222222222222222222222222222222222222";
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("healthy -> the pool button is disabled", $("#lq-pool").disabled===true);
+  T("healthy -> it says there is nothing to do", /Nothing to do/.test($("#lq-state").innerHTML||""));
+  CALLS.length=0;
+  if($("#lq-pool").onclick) await $("#lq-pool").onclick();
+  await tick();
+  T("healthy -> no liquidation is sent",
+    !CALLS.some(c=>/^liquidate/.test(c.m)), `calls=${CALLS.map(c=>c.m).join(",")}`);
+
+  // liquidatable, and it is somebody else -> the pool path fires
+  K.can=true; K.ratio=104n;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("liquidatable -> the button is live", $("#lq-pool").disabled===false);
+  T("liquidatable -> the banner says so", /Liquidatable now/.test($("#lq-state").innerHTML||""));
+  CALLS.length=0;
+  if($("#lq-pool").onclick) await $("#lq-pool").onclick();
+  await tick();
+  const lp=CALLS.find(c=>c.m==="liquidateFromStabilityPool"&&c.phase==="sim");
+  T("liquidateFromStabilityPool() was called", !!lp);
+  if(lp) T("it targets the riskiest vault", lp.args[0]===K.who, `target=${lp.args[0]}`);
+
+  // liquidatable BUT it is your own vault -> the contract reverts
+  // SelfLiquidation, so the page must not offer it at all.
+  K.who=STATE.__me;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("your own vault -> the buttons are disabled", $("#lq-pool").disabled===true);
+  T("your own vault -> it says you cannot", /cannot liquidate yourself/.test($("#lq-state").innerHTML||""));
+  CALLS.length=0;
+  if($("#lq-own").onclick) await $("#lq-own").onclick();
+  await tick();
+  T("your own vault -> nothing is sent",
+    !CALLS.some(c=>/^liquidate/.test(c.m)), `calls=${CALLS.map(c=>c.m).join(",")}`);
+  K.who="0x2222222222222222222222222222222222222222";
+ }
+
+ console.log("\nREDEEM MAX -- bounded by BOTH your balance and the walk");
+ {
+  K.can=false; K.cap=3n*U; STATE.balanceOf=()=>7n*U;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  const rmax=document.querySelectorAll("[data-max]").find(b=>b.dataset.max==="redeem");
+  T("the redeem Max control exists", !!rmax);
+  if(rmax&&rmax.onclick) rmax.onclick();
+  await tick();
+  T("Max takes the walk cap when it is the smaller",
+    parseUnits($("#i-redeem").value,18)<=3n*U,
+    `box="${$("#i-redeem").value}" cap=3 balance=7`);
+
+  K.cap=9n*U; STATE.balanceOf=()=>2n*U;
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  if(rmax&&rmax.onclick) rmax.onclick();
+  await tick();
+  T("Max takes the balance when THAT is the smaller",
+    parseUnits($("#i-redeem").value,18)<=2n*U,
+    `box="${$("#i-redeem").value}" cap=9 balance=2`);
  }
 
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));

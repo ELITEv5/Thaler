@@ -26,23 +26,34 @@ if(!E){ console.log("SKIP: ethers not found. npm i ethers, or place ethers.umd.m
 const src=fs.readFileSync(path.join(__dirname,"index.html"),"utf8");
 const addr=n=>{ const m=new RegExp(n+':"(0x[0-9a-fA-F]{40})"').exec(src);
   if(!m) throw new Error("could not read "+n+" from index.html"); return m[1]; };
-const A={vault:addr("vault"),oracle:addr("oracle")};
+const A={vault:addr("vault"),oracle:addr("oracle"),lens:addr("lens")};
 const ERRORS=JSON.parse("["+/const ERRORS = \[\n   ([\s\S]*?)\n\];/.exec(src)[1]+"]");
+
+// The ABI is READ FROM THE PAGE, never copied. A copy drifts: a method added
+// to index.html but not here would be "covered" by a test that never saw it,
+// the same class of mistake as grepping a preview instead of the transaction.
+// Evaluated as the object literal it is -- strings only, checked below.
+const ABI=(()=>{
+  const m=/const ABI=(\{[\s\S]*?\});\n/.exec(src);
+  if(!m) throw new Error("could not read ABI from index.html");
+  const o=new Function("return ("+m[1]+")")();
+  for(const k of Object.keys(o)){
+    if(!Array.isArray(o[k])||o[k].some(x=>typeof x!=="string"))
+      throw new Error("ABI."+k+" is not a list of strings");
+    o[k]=o[k].concat(ERRORS);
+  }
+  return o;
+})();
 
 const RPC="https://rpc.pulsechain.com", Z="0x".padEnd(42,"0"), U=10n**18n;
 const FROM=process.env.THALER_TEST_FROM||"0x062449e0574E282E0CAaaBaE02434487Ec5ac4c9";
 
-const VAULT=["function depositPLS(address,address) payable",
- "function depositAndMintPLS(address,address) payable",
- "function mint(uint256,address,address)","function repay(uint256,address,address)",
- "function withdrawPLS(uint256,address,address)","function closeVault()",
- "function provideToStabilityPool(uint256)","function withdrawFromStabilityPool(uint256)",
- "function claimCollateralGain()"].concat(ERRORS);
-const ORACLE=["function poke()"].concat(ERRORS);
+const VAULT=ABI.vault, ORACLE=ABI.oracle, LENS=ABI.lens;
 
 (async()=>{
  const p=new E.JsonRpcProvider(RPC,{chainId:369,name:"pulsechain"});
  const V=new E.Contract(A.vault,VAULT,p), O=new E.Contract(A.oracle,ORACLE,p);
+ const L=new E.Contract(A.lens,LENS,p);
  let bad=0;
  const bal=await p.getBalance(FROM);
  console.log("  simulating as "+FROM.slice(0,10)+"\u2026 holding "+(bal/U)+" PLS\n");
@@ -77,7 +88,37 @@ const ORACLE=["function poke()"].concat(ERRORS);
   await sim("withdrawFromStabilityPool",V,"withdrawFromStabilityPool",[1n*U]),
   await sim("claimCollateralGain",     V,"claimCollateralGain"),
   await sim("poke",                    O,"poke")];
+
+ // ── the redeemer and liquidator paths ────────────────────────────────
+ // Read the real target off the list rather than assuming one, so this keeps
+ // testing something once other people have vaults.
+ let target=Z, tdebt=0n;
+ try{
+  const r=await L.riskiestVaults(1n);
+  if(r&&r.length) target=r[0];
+  if(target!==Z) tdebt=await V.debtOf(target);
+ }catch(e){ bad++; console.log("  riskiestVaults/debtOf FAILED <- BUG: "+(e.shortMessage||e.message)); }
+ console.log("  riskiest vault: "+target+(tdebt?"  debt "+tdebt:""));
+
+ // The planners the page passes straight into redeem(). If these stop
+ // resolving the hints go wrong and the redemption reverts on-chain.
+ for(const [label,fn,args] of [
+   ["redemptionPlan(1 THLR)", "redemptionPlan", [1n*U,20n]],
+   ["isLiquidatable(target)", "isLiquidatable", [target]],
+   ["riskiestVaults(5)",      "riskiestVaults", [5n]]]){
+  try{ const out=await L.getFunction(fn).staticCall(...args);
+       rows.push([label, Array.isArray(out)?("-> "+out.slice(0,3).join(", ")):String(out)]); }
+  catch(e){ bad++; rows.push([label,"LENS READ FAILED <- BUG"]); }
+ }
+
+ let plan=[0n,Z,Z,Z,0n];
+ try{ plan=await L.redemptionPlan(1n*U,20n); }catch{}
+ rows.push(await sim("redeem 1 THLR",V,"redeem",[plan[0]>0n?plan[0]:1n*U,20n,10000n,plan[2],plan[3]]));
+ if(target!==Z){
+  rows.push(await sim("liquidate target",  V,"liquidate",[target,tdebt>0n?tdebt:1n*U,Z,Z]));
+  rows.push(await sim("liquidateFromPool", V,"liquidateFromStabilityPool",[target,Z,Z]));
+ }
  for(const [a,b] of rows) console.log("  "+a.padEnd(34)+b);
- console.log("\n"+(bad?`*** ${bad} failures ***`:"all 11 methods resolve; every revert decoded"));
+ console.log("\n"+(bad?`*** ${bad} failures ***`:`all ${rows.length} calls resolve; every revert decoded`));
  process.exit(bad?1:0);
 })();

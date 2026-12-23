@@ -78,5 +78,38 @@ T("close skips approval when there is no debt", /if\(S\.debt&&S\.debt>0n\)\{/.te
 T("price mirrors _conservativePrice", /pk\[1\]!==0n && pk\[1\]<base/.test(src));
 T("withdraw keeps an interest margin", /MARGIN_BPS/.test(src) && f.MARGIN_BPS>0n);
 
+/* ── the money formatter, extracted from the page as shipped ────────
+   fUSD lives above the maths block, so it is pulled out on its own. It
+   serves two jobs with one function: a nine-decimal PRICE, where trailing
+   zeros are noise, and a two-decimal MONEY figure, where a stripped zero
+   turns fifty cents into "$0.5" and reads as a bug. */
+console.log("\nTHE MONEY FORMATTER KEEPS ITS PENNIES, THE PRICE DROPS ITS NOISE");
+{
+ // Found by MATCHING BRACES, not by matching the body. An extraction regex
+ // that quotes the implementation ("d>2") turns every behavioural change into
+ // "could not extract" instead of a failed assertion -- the test would still
+ // go red, but it would point at the wrong thing and could be "fixed" by
+ // updating the regex, silently blessing the regression.
+ const i=src.indexOf("function fUSD(p,dp){");
+ let j=i, depth=0;
+ if(i>=0) for(; j<src.length; j++){
+   if(src[j]==="{") depth++;
+   else if(src[j]==="}"){ depth--; if(depth===0){ j++; break; } }
+ }
+ const m=i>=0?[src.slice(i,j)]:null;
+ T("fUSD could be extracted from the page", !!m);
+ if(m){
+  const fUSD=new Function("E","return ("+m[0].replace(/^function fUSD/,"function")+")")(E);
+  for(const [v,dp,want,why] of [
+    [U/2n,            2,         "$0.50",        "fifty cents keeps its zero"],
+    [9n*U+U/2n,       2,         "$9.50",        "nine fifty keeps its zero"],
+    [12n*U,           2,         "$12.00",       "a whole number keeps both"],
+    [U/2n,            undefined, "$0.50",        "and so does the automatic precision"],
+    [5007846309634n,  9,         "$0.000005008", "a price keeps its significant digits"],
+    [5000000000000n,  9,         "$0.000005",    "a price drops its trailing zeros"]])
+   T(why, fUSD(v,dp)===want, `${fUSD(v,dp)} (want ${want})`);
+ }
+}
+
 console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"all checks pass against the shipped page"));
 process.exit(fail?1:0);

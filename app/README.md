@@ -82,11 +82,16 @@ All five are verified `exact_match` on Sourcify.
   `min-width: auto`, so the cards refused to shrink below their content's
   min-content width and forced a hard 422px floor — horizontal scroll at every
   phone size. `.grid>*{min-width:0}` is the fix.
-- No vault has ever been opened against the deployed contracts. Every figure
-  above was checked by simulation, which is not the same as having done it.
-- No liquidation or redemption interface. Both are permissionless and the Lens
-  exposes `riskiestVaults` and `redemptionPlan` for them.
-- No surplus-claim button (`claimCollateralSurplus`).
+- **Liquidation has never been exercised on-chain, and cannot be staged.**
+  Minting floors at 150% and liquidation triggers at 110%, so any position you
+  are able to create is about 27% of price fall away from being liquidatable,
+  and interest alone takes roughly 36 years to close that gap. It needs a real
+  market move, not a test. The path is in the page and covered by the fork
+  tests; what is missing is a live execution, and no amount of care supplies
+  one.
+- No surplus-claim button (`claimCollateralSurplus`). A vault closed out by a
+  redemption or a full liquidation leaves its collateral there, and right now
+  the only way to take it is a direct contract call.
 
 ## The audit, and what it found
 
@@ -122,6 +127,21 @@ allowed one unit of slack, so 149% passed as 150% and it hid the very defect
 it was written to find. It also greps the shipped handlers for the specific
 guards below, which is how the debt-free-close fix was caught having been
 applied to the preview but not to the handler.
+
+## The money formatter was dropping pennies
+
+`fUSD` stripped trailing zeros, which is right for a nine-decimal price —
+`$0.000005000` reads better as `$0.000005` — and wrong for money, where fifty
+cents rendered as `$0.5` and looks like a bug. It now strips only at the
+precisions used for prices and keeps both decimals for money. This was
+pre-existing and affected every dollar figure on the page.
+
+The first test written for it extracted the function with a regex that quoted
+the implementation (`d>2`). Mutating the behaviour then failed the test with
+"could not extract" rather than with a wrong number — red for the wrong
+reason, and repairable by updating the regex, which would have blessed the
+regression. The extraction now matches braces instead, and the same mutation
+names the behaviour: `$0.5 (want $0.50)`.
 
 ## test-handlers.cjs, and why grepping was not enough
 
@@ -220,6 +240,60 @@ seconds, an hour and twelve hours.
 collateral *and* debt are both zero, so a position with collateral and no debt
 closes fine. Demanding debt trapped exactly the position the Repay tab tells
 people to create.
+
+## The redeemer and the liquidator
+
+The page used to cover only the borrower. Deposit, mint, repay, withdraw,
+close and the Stability Pool were all there; redemption and liquidation were
+not, and the only trace of them was two error names in the ABI. That is a
+strange gap, because redemption is the peg's floor: whenever THLR trades
+below a dollar, buying it and redeeming it for a dollar of PLS is profitable,
+and that is the whole mechanism by which the price comes back. A floor that
+requires hand-crafting a contract call is not a floor anybody will use.
+
+Neither job needs a vault, so both cards read their target from the sorted
+list rather than from your own position, and both planners come from the Lens
+(`redemptionPlan`, `isLiquidatable`, `riskiestVaults`) rather than being
+re-derived here. `redemptionPlan` returns the re-insert hints the contract
+wants for the one vault a walk may partially redeem; passing zeros instead
+works only while the list is short.
+
+### The redemption cap is not monotonic, so it cannot be cached
+
+This is the part that nearly shipped wrong. The obvious design is to read the
+maximum redeemable once per refresh and clamp whatever is typed against it.
+It gives the wrong answer, because asking for a vault's **whole** debt closes
+it and draws all of it, while asking for a wei less is a partial and gets
+trimmed back to leave `MIN_DEBT`. Measured against the live deployment:
+
+```
+ask 6.000053957  ->  6.000053957 drawn, the vault closes
+ask 6.000000000  ->  1.000053957 drawn, trimmed to the minimum
+ask 3.000000000  ->  1.000053957 drawn, trimmed to the minimum
+```
+
+Asking for less can get you less than asking for everything, so no single
+number describes the cap. A clamping preview would have promised 3.00 THLR
+where the chain pays 1.000054. Every quote therefore comes from the planner
+itself, debounced by 350ms, and the box says "working out what this would
+draw" until the answer lands rather than showing a figure it cannot stand
+behind. The amount that reaches `redeem()` is the planner's, never the typed
+one, so the allowance, the fee quote and the executed redemption all describe
+the same transaction.
+
+`maxFeeBps` is passed as the quoted fee exactly. The fee rises with the size
+of a redemption relative to supply, so if somebody redeems ahead of you the
+call reverts rather than quietly charging more; it decays over time, and a
+lower fee passes the check fine.
+
+### Liquidation refuses what the contract would refuse
+
+`liquidate()` reverts with `SelfLiquidation` if you aim it at your own vault,
+so the buttons go dead when the riskiest vault is yours and the card says to
+repay it instead. "Use the pool" spends depositors' THLR and costs you only
+gas, which is why a vault under 110% rarely stays there; "use my THLR" burns
+your own and pays you the discount. Both pass the full debt, so the vault
+closes and the list entry is removed, which is why their hints go unused.
 
 ## Max buttons
 

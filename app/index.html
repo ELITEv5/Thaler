@@ -279,6 +279,37 @@ footer b{color:var(--ink-dim);font-weight:500}
   </div>
  </div>
 
+ <div class="grid side">
+  <div class="card">
+   <h2>Redeem THLR for PLS</h2>
+   <p class="lead">Swap THLR for its face value in PLS, drawn from the riskiest vault. This is the peg&rsquo;s floor: whenever THLR trades below a dollar, buying it and redeeming it here is profitable, and that is what pushes it back up. It needs no permission and no vault of your own.</p>
+   <div class="row"><span class="k">Redemption fee</span><span class="v num" id="rd-fee">&mdash;</span></div>
+   <div class="row"><span class="k">Drawn from</span><span class="v num" id="rd-target">&mdash;</span></div>
+   <div class="row"><span class="k">Redeemable right now</span><span class="v num" id="rd-cap">&mdash;</span></div>
+   <div class="field"><label>Amount <b data-max="redeem">max</b></label>
+    <div class="inp"><input id="i-redeem" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>THLR</span></div></div>
+   <div id="rd-out" class="out" hidden></div>
+   <div id="rd-msg"></div>
+   <button class="btn primary lg" id="rd-go" disabled>Connect wallet</button>
+   <p class="hint" style="margin-top:12px">Redemption never touches a vault under 110% &mdash; those belong to liquidation, and taking them at face value here would steal the discount that pays a liquidator. A vault cannot be redeemed below the 5&nbsp;THLR minimum debt either: the walk stops there rather than trimming past it. You are paid at the oracle price, less the fee, and the fee rises with the size of the redemption relative to supply.</p>
+  </div>
+
+  <div class="card">
+   <h2>Liquidate</h2>
+   <p class="lead">Any vault under 110% may be closed by anyone, and the protocol pays a discount for doing it.</p>
+   <div class="row"><span class="k">Riskiest vault</span><span class="v num" id="lq-who">&mdash;</span></div>
+   <div class="row"><span class="k">Its ratio</span><span class="v num" id="lq-ratio">&mdash;</span></div>
+   <div class="row"><span class="k">Judged at</span><span class="v num" id="lq-px">&mdash;</span></div>
+   <div id="lq-state" class="msg" style="margin-top:14px">&mdash;</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">
+    <button class="btn" id="lq-pool" disabled style="flex:1">Use the pool</button>
+    <button class="btn" id="lq-own" disabled style="flex:1">Use my THLR</button>
+   </div>
+   <div id="lq-msg" style="margin-top:10px"></div>
+   <p class="hint" style="margin-top:14px"><b>Use my THLR</b> burns your own coins and pays you that vault&rsquo;s PLS at a discount. <b>Use the pool</b> spends Stability Pool depositors&rsquo; THLR instead and pays them &mdash; it costs you nothing but gas, which is why a vault under 110% rarely stays there. You cannot liquidate your own vault.</p>
+  </div>
+ </div>
+
  <footer>
   <p><b>No admin keys, no pause, no blacklist, no upgrade path.</b> Nobody can freeze this, including the person who wrote it. There is no support desk and no reversals. If your ratio falls below 110% anyone may liquidate you, and the protocol pays them to do it.</p>
   <p class="addr" id="addrs"></p>
@@ -379,6 +410,11 @@ const ABI={
   "function withdrawPLS(uint256,address,address)","function closeVault()",
   "function provideToStabilityPool(uint256)","function withdrawFromStabilityPool(uint256)",
   "function claimCollateralGain()",
+  "function redeem(uint256,uint256,uint256,address,address)",
+  "function liquidate(address,uint256,address,address)",
+  "function liquidateFromStabilityPool(address,address,address)",
+  "function redemptionFeeBps() view returns (uint256)",
+  "function debtOf(address) view returns (uint256)",
   "function totalDebt() view returns (uint256)","function totalCollateral() view returns (uint256)",
   "function totalStabilityDeposits() view returns (uint256)",
   "function effectiveDebtCeiling() view returns (uint256)","function isUXSafe() view returns (bool)",
@@ -389,7 +425,10 @@ const ABI={
   "function maxMint(address) view returns (uint256)",
   "function repayToHealth(address) view returns (uint256)",
   "function pokeStatus() view returns (uint256,uint256,uint256,bool,uint256,uint256,uint256,bool)",
-  "function borrowerCount() view returns (uint256)"],
+  "function borrowerCount() view returns (uint256)",
+  "function redemptionPlan(uint256,uint256) view returns (uint256,address,address,address,uint256)",
+  "function isLiquidatable(address) view returns (bool,uint256,bool)",
+  "function riskiestVaults(uint256) view returns (address[])"],
  oracle:["function poke()",
   "function peekPriceView() view returns (uint256,uint256)",
   "function getLiquidationPrice() view returns (uint256,bool)"],
@@ -416,6 +455,10 @@ const SAYS={
  NothingToWithdraw:"There is nothing to withdraw.",
  StabilityPoolEmpty:"The Stability Pool is empty.",
  VaultIsSafe:"That vault is above the liquidation threshold.",
+ SelfLiquidation:"You cannot liquidate your own vault. Repay it or close it instead.",
+ NothingRedeemed:"Nothing could be redeemed. Every vault is either already at the 5 THLR minimum debt or below 110%, where liquidation applies instead of redemption.",
+ ExcessiveRedemptionFee:"The redemption fee rose above your quote while this was in flight \u2014 somebody else redeemed first. Nothing was sent. Try again for a fresh quote.",
+ LiquidationTooSmall:"That liquidation is too small for the contract to act on.",
  ERC20InsufficientBalance:"You do not hold enough THLR.",
  ERC20InsufficientAllowance:"The vault is not approved to spend that much THLR.",
  TransferFailed:"The PLS transfer failed.",
@@ -450,7 +493,13 @@ const fPLS=v=>fmt(v,(v!==undefined&&v!==null&&v<10n**21n)?4:0)+" PLS";
 const fTHLR=v=>fmt(v,2)+" THLR";
 function fUSD(p,dp){ if(p===undefined||p===null) return "—";
   const n=Number(E.formatUnits(p,18));
-  return "$"+n.toFixed(dp!==undefined?dp:(n<0.001?9:2)).replace(/(\.\d*?)0+$/,"$1").replace(/\.$/,""); }
+  // Trailing zeros are noise on a nine-decimal price ($0.000005000 reads
+  // better as $0.000005) but a DROPPED PENNY on a money figure, where "$0.5"
+  // for fifty cents looks like a bug. So they are stripped only at the
+  // precisions used for prices, never at the two decimals used for money.
+  const d=dp!==undefined?dp:(n<0.001?9:2);
+  const t=n.toFixed(d);
+  return "$"+(d>2 ? t.replace(/(\.\d*?)0+$/,"$1").replace(/\.$/,"") : t); }
 function fDur(s){ s=Number(s); if(!isFinite(s)||s<0) return "—";
   if(s<60) return Math.max(0,Math.round(s))+"s";
   if(s<3600) return Math.floor(s/60)+"m"; if(s<86400) return Math.floor(s/3600)+"h";
@@ -536,7 +585,7 @@ function minBorrowFor(haveShares,idx){
   return amt;
 }
 
-function note(k,h){ $("#msg").innerHTML=h?`<div class="msg ${k}">${h}</div>`:""; }
+function note(k,h,sel){ const el=$(sel||"#msg"); if(el) el.innerHTML=h?`<div class="msg ${k}">${h}</div>`:""; }
 const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 function reason(e){
   const s=e?.shortMessage||e?.info?.error?.message||e?.reason||e?.message||String(e);
@@ -601,7 +650,8 @@ async function refresh(){
   $("#sp-size").textContent=fTHLR(spTot);
   $("#sp-cover").textContent=td>0n?(Number(spTot*10000n/td)/100).toFixed(1)+"%":"—";
   if(me) await refreshMe();
-  recalc(); render();
+  await refreshKeeper();
+  recalc(); render(); renderKeeper();
  }catch(e){ console.error(e); note("err","Could not read chain state. "+esc(reason(e))); }
 }
 
@@ -839,33 +889,33 @@ function render(){
 }
 
 /* ── write ──────────────────────────────────────────────────────────── */
-async function send(label,contract,method,args=[],value){
+async function send(label,contract,method,args=[],value,out){
  let fn;
  try{ fn=contract.getFunction(method); }
- catch{ note("err","Internal error: no method "+esc(method)+"."); return false; }
+ catch{ note("err","Internal error: no method "+esc(method)+".",out); return false; }
  const call=value!==undefined?[...args,{value}]:[...args];
- note("info","Checking it would succeed …");
+ note("info","Checking it would succeed …",out);
  try{ await fn.staticCall(...call); }
- catch(e){ note("err","<b>This would fail.</b> "+esc(reason(e))+" Nothing was sent."); return false; }
- note("info","Confirm in your wallet …");
+ catch(e){ note("err","<b>This would fail.</b> "+esc(reason(e))+" Nothing was sent.",out); return false; }
+ note("info","Confirm in your wallet …",out);
  try{
   const tx=await fn.send(...call);
-  note("info",`Sent. Waiting for the block … <code>${tx.hash}</code>`);
+  note("info",`Sent. Waiting for the block … <code>${tx.hash}</code>`,out);
   const r=await tx.wait();
-  note("ok",`${esc(label)} done, block ${r.blockNumber}. <code>${tx.hash}</code>`);
+  note("ok",`${esc(label)} done, block ${r.blockNumber}. <code>${tx.hash}</code>`,out);
   await refresh(); return true;
- }catch(e){ note("err",esc(reason(e))); return false; }
+ }catch(e){ note("err",esc(reason(e)),out); return false; }
 }
 const vaultW=()=>C(A.vault,ABI.vault,signer);
 const thlrW =()=>C(A.thlr ,ABI.thlr ,signer);
 
-async function ensureAllowance(amount){
+async function ensureAllowance(amount,out){
  const t=thlrW();
  const cur=await t.allowance(me,A.vault);
  if(cur>=amount) return true;
- note("info","Approving THLR — this is permission to spend, not a payment.");
+ note("info","Approving THLR — this is permission to spend, not a payment.",out);
  try{ const tx=await t.approve(A.vault,amount); await tx.wait(); return true; }
- catch(e){ note("err",esc(reason(e))); return false; }
+ catch(e){ note("err",esc(reason(e)),out); return false; }
 }
 
 async function act(){
@@ -922,6 +972,168 @@ async function act(){
  }
 }
 
+/* ── redeemer and liquidator: the two jobs nobody has a vault for ─────
+   Both read their target from the sorted list rather than from your own
+   position, because neither needs one. The planners live in the Lens
+   (redemptionPlan, isLiquidatable) so the hints the contract wants are
+   computed by the same code that will be walked, not re-derived here. */
+const shortAddr=a=>(!a||a===Z)?"none":a.slice(0,6)+"…"+a.slice(-4);
+const isMe=a=>!!(me&&a&&a!==Z&&a.toLowerCase()===me.toLowerCase());
+/* THE CAP IS NOT MONOTONIC, so it cannot be cached as one number and
+   clamped against. Asking for a vault's WHOLE debt closes it and draws all
+   of it; asking for a wei less is a partial, which is trimmed back to leave
+   MIN_DEBT. Measured against the live deployment:
+
+       ask 6.000053957  ->  6.000053957 drawn, the vault closes
+       ask 6.000000000  ->  1.000053957 drawn, trimmed to the minimum
+       ask 3.000000000  ->  1.000053957 drawn, trimmed to the minimum
+
+   A preview that clamps to a single cap therefore promises 3.00 where the
+   chain would pay 1.000054. So every quote comes from the planner itself,
+   debounced, and the box admits it does not know until the answer lands. */
+let rdTimer=0, rdQuote=null;
+
+async function refreshKeeper(){
+ const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault);
+ try{
+  const [fee,riskiest]=await Promise.all([
+   vault.redemptionFeeBps().catch(()=>null),
+   lens.riskiestVaults(1).catch(()=>[])]);
+  S.rdFee=fee;
+  S.riskiest=(riskiest&&riskiest.length)?riskiest[0]:Z;
+  // Ask for more than exists: redemptionPlan caps itself at what the walk
+  // could really cancel, which is the number worth showing.
+  const want=(S.totalDebt&&S.totalDebt>0n)?S.totalDebt:0n;
+  const plan=want>0n?await lens.redemptionPlan(want,20n).catch(()=>null):null;
+  S.rdCap=plan?plan[0]:0n;
+  if(S.riskiest!==Z){
+   const li=await lens.isLiquidatable(S.riskiest).catch(()=>null);
+   if(li){ S.lqCan=!!li[0]; S.lqRatio=li[1]; S.lqSpot=!!li[2]; }
+   const d=await vault.debtOf(S.riskiest).catch(()=>0n);
+   S.lqDebt=d;
+  }else{ S.lqCan=false; S.lqRatio=null; S.lqSpot=false; S.lqDebt=0n; }
+ }catch(e){ console.error(e); }
+}
+
+function renderKeeper(){
+ const px=S.price||0n;
+ $("#rd-fee").textContent=(S.rdFee===undefined||S.rdFee===null)?"—":(Number(S.rdFee)/100).toFixed(2)+"%";
+ $("#rd-target").textContent=S.riskiest===undefined?"—":(isMe(S.riskiest)?"your own vault":shortAddr(S.riskiest));
+ $("#rd-cap").textContent=S.rdCap===undefined?"—":fTHLR(S.rdCap);
+
+ const box=$("#rd-out"), inEl=$("#i-redeem");
+ const typed=inEl?toWei(inEl.value):null;
+ if(!typed||typed===0n||px===0n){ box.hidden=true; }
+ else if(!rdQuote||rdQuote.asked!==typed){
+  // No figure is promised until the planner has answered for THIS amount.
+  box.hidden=false;
+  box.innerHTML=`<div class="row"><span class="k">Working out what this would draw …</span><span class="num"></span></div>`;
+ }
+ else{
+  const got=rdQuote.got;
+  // Exactly the contract's arithmetic: collateral drawn floors, then the
+  // fee comes out of the collateral, not out of the THLR.
+  const drawn=px>0n?(got*U)/px:0n;
+  const fee=(drawn*(S.rdFee||0n))/10000n;
+  const payout=drawn-fee;
+  box.hidden=false;
+  box.innerHTML= got===0n
+   ? `<div class="row"><span class="k">Nothing can be drawn for that amount</span><span class="num"></span></div>`
+   : `<div class="big"><span class="k">You receive</span><span class="v">${fPLS(payout)}</span></div>`
+     +`<div class="row"><span class="k">You burn</span><span class="num">${fTHLR(got)}</span></div>`
+     +`<div class="row"><span class="k">Worth</span><span class="num">${fUSD(usdOf(drawn,px),2)} of PLS before the fee</span></div>`
+     +`<div class="row"><span class="k">Fee</span><span class="num">${fPLS(fee)}</span></div>`
+     +(got<typed?`<div class="row"><span class="k">Capped</span><span class="num">you asked for ${fTHLR(typed)}; the walk can only draw ${fTHLR(got)}</span></div>`:"")
+     +(isMe(S.riskiest)?`<div class="row"><span class="k">Note</span><span class="num">this draws on your own vault</span></div>`:"");
+ }
+ $("#rd-go").textContent=signer?"Redeem":"Connect wallet";
+ $("#rd-go").disabled=!!signer&&!(typed&&typed>0n);
+
+ // ── liquidation ──────────────────────────────────────────────────────
+ $("#lq-who").textContent=S.riskiest===undefined?"—":(isMe(S.riskiest)?"your own vault":shortAddr(S.riskiest));
+ $("#lq-ratio").textContent=(S.lqRatio===undefined||S.lqRatio===null)?"—":fPct(S.lqRatio);
+ $("#lq-px").textContent=S.liqPrice?fUSD(S.liqPrice,9)+(S.liqIsSpot?" (spot)":""):"—";
+ const st=$("#lq-state");
+ const mine=isMe(S.riskiest);
+ if(S.riskiest===undefined){ st.className="msg"; st.textContent="—"; }
+ else if(S.riskiest===Z){ st.className="msg"; st.innerHTML="<b>No vaults are open.</b> There is nothing to liquidate."; }
+ else if(S.lqCan){
+  st.className="msg err";
+  st.innerHTML=mine
+   ? "<b>Your own vault is liquidatable.</b> You cannot liquidate yourself — repay it or add collateral now, before somebody else does."
+   : "<b>Liquidatable now.</b> This vault is under the 110% threshold and the protocol will pay you to close it.";
+ }else{
+  st.className="msg ok";
+  const r=(S.lqRatio===undefined||S.lqRatio===null)?null:Number(S.lqRatio);
+  st.innerHTML="<b>Nothing to do.</b> The riskiest vault in the system is at "
+   +((r===null)?"—":(r>=1e9?"∞":r+"%"))
+   +", above the 110% threshold"
+   +(r!==null&&r<1e9?`. PLS would have to fall ${(100-Number(LIQ)/r*100).toFixed(1)}% before this becomes liquidatable`:"")+".";
+ }
+ const live=!!(signer&&S.lqCan&&S.riskiest&&S.riskiest!==Z&&!mine);
+ $("#lq-pool").disabled=!live;
+ $("#lq-own").disabled=!live;
+}
+
+function rdInput(){
+ rdQuote=null; renderKeeper();
+ clearTimeout(rdTimer); rdTimer=setTimeout(quoteRedeem,350);
+}
+async function quoteRedeem(){
+ const el=$("#i-redeem"); const v=el?toWei(el.value):null;
+ if(!v||v===0n){ rdQuote=null; return renderKeeper(); }
+ try{
+  const pl=await C(A.lens,ABI.lens).redemptionPlan(v,20n);
+  rdQuote={asked:v,got:pl[0],prev:pl[2],next:pl[3]};
+ }catch(e){ rdQuote=null; }
+ renderKeeper();
+}
+
+async function doRedeem(){
+ if(!signer) return connect();
+ const v=toWei($("#i-redeem").value);
+ if(v===null)   return note("err","Enter a valid amount.","#rd-msg");
+ if(v===0n)     return note("err","Enter an amount above zero.","#rd-msg");
+ if(S.bal!==undefined&&v>S.bal)
+  return note("err",`You only hold ${fTHLR(S.bal)}.`,"#rd-msg");
+ note("info","Working out which vaults this would touch …","#rd-msg");
+ let plan;
+ try{ plan=await C(A.lens,ABI.lens).redemptionPlan(v,20n); }
+ catch(e){ return note("err","Could not plan the redemption. "+esc(reason(e)),"#rd-msg"); }
+ const got=plan[0];
+ if(!got||got===0n)
+  return note("err","Nothing can be redeemed right now. Every vault is either at the 5 THLR minimum debt or below 110%, where liquidation applies instead.","#rd-msg");
+ if(S.rdFee===undefined||S.rdFee===null)
+  return note("err","No fee quote available. Reload and try again.","#rd-msg");
+ if(got<v) note("info",`Only ${fTHLR(got)} of your ${fTHLR(v)} can be drawn — redeeming that.`,"#rd-msg");
+ // Burn exactly what the plan says is drawable, so the allowance, the fee
+ // quote and the amount all describe the same redemption.
+ if(!await ensureAllowance(got,"#rd-msg")) return;
+ // maxFeeBps is the quote itself: if somebody redeems ahead of us and the
+ // rate climbs, this reverts rather than silently charging more.
+ await send("Redemption",vaultW(),"redeem",[got,20n,S.rdFee,plan[2],plan[3]],undefined,"#rd-msg");
+}
+
+async function doLiquidate(how){
+ if(!signer) return connect();
+ const who=S.riskiest;
+ if(!who||who===Z) return note("err","There are no vaults open.","#lq-msg");
+ if(isMe(who))     return note("err","That is your own vault, and the contract refuses self-liquidation. Repay it or close it instead.","#lq-msg");
+ if(!S.lqCan)      return note("err","That vault is above 110%. There is nothing to liquidate.","#lq-msg");
+ const V=vaultW();
+ if(how==="pool")
+  return send("Liquidation",V,"liquidateFromStabilityPool",[who,Z,Z],undefined,"#lq-msg");
+ // Full liquidation from your own balance: pass the whole debt so the vault
+ // closes and the list entry is removed, which is why the hints go unused.
+ let debt=S.lqDebt||0n;
+ if(debt===0n) return note("err","That vault has no debt.","#lq-msg");
+ const amt=debt+debt/1000n+1000000000000n;   // interest between quote and mine
+ if(S.bal!==undefined&&S.bal<debt)
+  return note("err",`This needs about ${fTHLR(debt)} and you hold ${fTHLR(S.bal)}. Use the pool instead — it costs you only gas.`,"#lq-msg");
+ if(!await ensureAllowance(amt,"#lq-msg")) return;
+ await send("Liquidation",V,"liquidate",[who,amt,Z,Z],undefined,"#lq-msg");
+}
+
 /* ── wallet ─────────────────────────────────────────────────────────── */
 async function connect(){
  const eth=window.ethereum;
@@ -964,6 +1176,9 @@ $("#sp-out").onclick=()=>{ const v=toWei($("#i-sp").value);
  if(S.spMine!==undefined&&v>S.spMine) return note("err",`You only have ${fTHLR(S.spMine)} in the pool.`);
  send("Pool withdrawal",vaultW(),"withdrawFromStabilityPool",[v]); };
 $("#sp-claim").onclick=()=>send("Claim",vaultW(),"claimCollateralGain");
+$("#rd-go").onclick=doRedeem;
+$("#lq-pool").onclick=()=>doLiquidate("pool");
+$("#lq-own").onclick =()=>doLiquidate("own");
 
 document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{
  tab=b.dataset.t; repayAll=false;
@@ -980,6 +1195,7 @@ document.querySelectorAll("#safety button").forEach(b=>b.onclick=()=>{
 $("#i-thlr").oninput=()=>{recalc("thlr");render();};
 $("#i-pls").oninput =()=>{recalc("pls");render();};
 ["#i-deposit","#i-withdraw","#i-sp"].forEach(s=>{const el=$(s); if(el) el.oninput=render;});
+{ const el=$("#i-redeem"); if(el) el.oninput=rdInput; }
 $("#i-repay").oninput=()=>{ repayAll=false; render(); };   // typing cancels "all of it"
 
 document.querySelectorAll("[data-max]").forEach(b=>b.onclick=()=>{
@@ -994,13 +1210,18 @@ document.querySelectorAll("[data-max]").forEach(b=>b.onclick=()=>{
   note(""); return render();
  }
  if(k==="debt") repayAll=true;   // explicit, not inferred from the rounded box
- const m={wallet:S.maxPls,debt:S.debt,free:S.free,spin:S.bal,spout:S.spMine}[k];
- const t={wallet:"#i-deposit",debt:"#i-repay",free:"#i-withdraw",spin:"#i-sp",spout:"#i-sp"}[k];
+ // The most that can be redeemed is bounded twice: by what you hold and by
+ // what the walk could actually cancel. Showing either alone overstates it.
+ const rdMax=(S.bal===undefined||S.rdCap===undefined)?undefined:(S.bal<S.rdCap?S.bal:S.rdCap);
+ const m={wallet:S.maxPls,debt:S.debt,free:S.free,spin:S.bal,spout:S.spMine,redeem:rdMax}[k];
+ const t={wallet:"#i-deposit",debt:"#i-repay",free:"#i-withdraw",spin:"#i-sp",spout:"#i-sp",redeem:"#i-redeem"}[k];
  if(m===undefined||m===null||!$(t)) return;
  if(m===0n) return note("err",{wallet:"Not enough PLS after leaving gas.",debt:"No debt to repay.",
    free:"Nothing can be withdrawn while keeping a 150% ratio.",spin:"You hold no THLR.",
-   spout:"You have nothing in the pool."}[k]||"Nothing available.");
+   spout:"You have nothing in the pool.",
+   redeem:"Nothing can be redeemed right now \u2014 either you hold no THLR, or every vault is at the minimum debt or below 110%."}[k]||"Nothing available.");
  $(t).value=quant(m,6,false); note(""); render();
+ if(k==="redeem") rdInput(); else renderKeeper();
 });
 
 $("#addrs").textContent=`THLR ${A.thlr} · Vault ${A.vault} · Oracle ${A.oracle} · Lens ${A.lens} · SortedVaults ${A.sorted}`;
