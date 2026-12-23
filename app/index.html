@@ -547,7 +547,11 @@ async function refreshMe(){
  if(has){
   const inf=vi[2]>=MAXU/2n, crn=inf?999:Number(vi[2]);
   $("#cr").innerHTML=inf?"∞":String(vi[2])+"<small>%</small>";
-  const cls=vi[1]===0n?"":crn<LIQ?"bad":crn<FLOOR?"warn":crn<200?"ok":"ok";
+  const lrB=ratioOf(vi[0],vi[1],S.liqPrice||S.price||0n);
+  const cnB=ratioOf(vi[0],vi[1],S.price||0n);
+  const cls=vi[1]===0n?""
+   :(lrB!==null&&lrB<LIQ)?"bad"
+   :(cnB!==null&&cnB<FLOOR)?"warn":"ok";
   $("#cr").className="ratio "+cls;
   $("#crlabel").textContent=vi[1]===0n?"no debt — collateral is free to withdraw":"collateral ratio";
   const pct=Math.max(2,Math.min(100,(crn-100)/(320-100)*100));
@@ -559,9 +563,19 @@ async function refreshMe(){
   // decided at _liquidationPriceView(), which may be spot and may be lower.
   // Judging the banner by the first number let it say "safe, 11.3% of room"
   // while a liquidator was already being paid to disagree.
+  // THREE ratios, each with exactly one job. Mixing them is how a banner
+  // ends up contradicting the contract.
+  //   crn  - collateralRatio() at peekPriceView(). Reported, decides nothing.
+  //   cn   - at _conservativePrice() = min(peek, pendingTarget). Decides the
+  //          150% floor, because that is what mint and withdraw enforce.
+  //   lrn  - at _liquidationPriceView(). The ONLY thing that decides whether
+  //          a vault may be liquidated.
   const lr=ratioOf(vi[0],vi[1],S.liqPrice||S.price||0n);
   const lrn=lr===null?999:Number(lr);
+  const cons=ratioOf(vi[0],vi[1],S.price||0n);
+  const cn=cons===null?999:Number(cons);
   const split=lr!==null&&!inf&&lrn!==crn;
+  const csplit=cons!==null&&!inf&&cn!==crn;
   const hb=$("#health"), fb=$("#fixbox");
   if(vi[1]===0n){ hb.hidden=true; fb.hidden=true; }
   else if(lrn<Number(LIQ)){
@@ -572,20 +586,22 @@ async function refreshMe(){
     +" at a discount. Act immediately.";
    fb.hidden=false;
   }
-  else if(crn<Number(LIQ)){
-   hb.hidden=false; hb.className="msg err";
-   hb.innerHTML="<b>Liquidatable now.</b> Anyone may close this vault and take the collateral at a discount. Act immediately.";
-   fb.hidden=false;
-  } else if(crn<Number(FLOOR)){
+  // There is deliberately NO second liquidation branch. Falling back to the
+  // ordinary collateral ratio declared liquidation when the liquidation view
+  // said otherwise -- a vault at 105% on peekPriceView but 115% on an active
+  // spot price is NOT liquidatable, and the contract agrees.
+  else if(cn<Number(FLOOR)){
    hb.hidden=false; hb.className="msg warn";
-   hb.innerHTML=`<b>Below the 150% floor.</b> You cannot borrow more or withdraw collateral until this is fixed. PLS must fall ${(100-Number(LIQ)/lrn*100).toFixed(1)}% further before you are liquidated`
+   hb.innerHTML=`<b>Below the 150% floor.</b> You cannot borrow more or withdraw collateral until this is fixed`
+    +(csplit?`: borrowing and withdrawal are priced at ${fUSD(S.price,9)}, where this vault is at ${cn}%`:"")
+    +`. PLS must fall ${(100-Number(LIQ)/lrn*100).toFixed(1)}% further before you are liquidated`
     +(split?`, measured at the liquidation price of ${fUSD(S.liqPrice,9)}${S.liqIsSpot?" (spot)":""}, where this vault is at ${lrn}%.`:".");
    fb.hidden=false;
   } else {
-   hb.hidden=false; hb.className="msg "+(crn<200?"warn":"ok");
+   hb.hidden=false; hb.className="msg "+(cn<200?"warn":"ok");
    const drop=(100-Number(LIQ)/lrn*100).toFixed(1);
    const at=split?` At the liquidation price of ${fUSD(S.liqPrice,9)}${S.liqIsSpot?" (spot)":""} this vault is at ${lrn}%.`:"";
-   hb.innerHTML=(crn<200
+   hb.innerHTML=(cn<200
     ? `<b>Healthy, with little room.</b> PLS can fall ${drop}% before you are liquidated. Adding collateral widens that.`
     : `<b>Healthy.</b> PLS can fall ${drop}% before you are liquidated.`)+at;
    fb.hidden=true;

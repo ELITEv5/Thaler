@@ -143,10 +143,28 @@ JavaScript, absent from the HTML, so the warning could never have appeared.
 
 A vault has **two ratios at once** and they are not interchangeable:
 
-| judged at | price | what it governs |
+| ratio | measured at | what it governs |
 |---|---|---|
-| `collateralRatio()` | `_priceView()` = `peekPriceView()` | the 150% floor: borrowing and withdrawal |
-| `_liquidationPriceView()` | spot when `isSpot && p > 0`, else `peekPriceView()` | the 110% threshold: whether anyone may liquidate you |
+| `collateralRatio()` | `peekPriceView()` | **nothing.** It is the figure the contract reports, and the page displays it, but no gate is decided by it |
+| conservative | `_conservativePrice()` = `min(peekPriceView, pendingTarget)` | the **150%** floor, because that is what `mint` and `withdraw` actually enforce |
+| liquidation | spot when `isSpot && p > 0`, else `peekPriceView()` | the **110%** threshold, and nothing else decides it |
+
+The middle row is the correction a review had to make twice: borrowing and
+withdrawal enforce `_conservativePrice()`, which takes a lower pending target
+into account, so `collateralRatio()` can read 155% while the contract refuses
+the mint at 148%.
+
+**There is deliberately no second liquidation branch.** An earlier version
+checked the liquidation ratio and then fell back to `collateralRatio()`, so a
+vault at 105% on `peekPriceView` but 115% on an active spot price was declared
+"Liquidatable now" while the contract's own liquidation view said it was safe
+— which happens when spot rebounds before an oracle update clears a
+previously armed warning. Liquidation eligibility now depends on exactly one
+number.
+
+The boundary is tested in both directions: `ThalerVault` liquidates on
+`ratio < LIQUIDATION_RATIO`, so **exactly 110% is not liquidatable** and 109%
+is.
 
 The risk banner read the first number and so could announce *"PLS must fall
 11.3% further before you are liquidated"* while the vault stood at 106% at the

@@ -224,6 +224,54 @@ const tick=()=>new Promise(r=>{ let n=0; const p=()=>{ if(++n>40) return r();
     banner.replace(/<[^>]+>/g,"").slice(0,70));
  }
 
+ console.log("\nREVERSE DIRECTION -- low mint ratio, HEALTHY spot: not liquidatable");
+ // Happens when spot rebounds before an oracle update clears a previously
+ // armed spot warning. The contract's liquidation view says safe; a banner
+ // falling back to collateralRatio said "Liquidatable now".
+ {
+  const col=2000000n*U;
+  const debt=(col*PRICE*100n)/(U*105n);        // 105% at peekPriceView
+  const spot=(115n*U*debt)/(col*100n);         // but 115% at an active spot
+  STATE.vaultInfo=()=>[col,debt,105n,0n,0n,0n,true];
+  STATE.peekPriceView=()=>[PRICE,0n];
+  STATE.getLiquidationPrice=()=>[spot,true];
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick(); await tick();
+  const b=$("#health").innerHTML||"";
+  T("not declared liquidatable", !/Liquidatable now/.test(b),
+    b.replace(/<[^>]+>/g,"").slice(0,76));
+  T("still flagged below the 150% floor", /150% floor/.test(b));
+ }
+
+ console.log("\nBOUNDARY -- exactly 110% is NOT liquidatable");
+ // ThalerVault: `if (_ratioAt(...) >= LIQUIDATION_RATIO) revert VaultIsSafe();`
+ {
+  const col=2000000n*U;
+  const debt=(col*PRICE*100n)/(U*110n);        // exactly 110%
+  STATE.vaultInfo=()=>[col,debt,110n,0n,0n,0n,true];
+  STATE.peekPriceView=()=>[PRICE,0n];
+  STATE.getLiquidationPrice=()=>[PRICE,true];
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick(); await tick();
+  const b=$("#health").innerHTML||"";
+  T("110% exactly is not liquidatable", !/Liquidatable now/.test(b),
+    b.replace(/<[^>]+>/g,"").slice(0,76));
+ }
+
+ console.log("\nBOUNDARY -- a hair under 110% IS liquidatable");
+ {
+  const col=2000000n*U;
+  const debt=(col*PRICE*100n)/(U*109n);
+  STATE.vaultInfo=()=>[col,debt,109n,0n,0n,0n,true];
+  STATE.peekPriceView=()=>[PRICE,0n];
+  STATE.getLiquidationPrice=()=>[PRICE,true];
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick(); await tick();
+  const b=$("#health").innerHTML||"";
+  T("109% is liquidatable", /Liquidatable now/.test(b),
+    b.replace(/<[^>]+>/g,"").slice(0,76));
+ }
+
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));
  process.exit(fail?1:0);
 })();
