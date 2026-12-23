@@ -220,6 +220,19 @@ signer that drops out on transaction five does not fail cleanly. It leaves
 contracts deployed and unlinked, and the remedy is starting over at new
 addresses.
 
+> **Measured, 2026-12-22, forge 1.7.1 with Rabby on PulseChain mainnet: it
+> stalled.** `RehearseSigner` asks for three signatures. Rabby prompted once,
+> the first transaction landed, and the remaining two were never delivered to
+> forge — they sat unsigned in the extension while forge slept on
+> `127.0.0.1:9545` for six minutes with the sender's pending nonce equal to
+> its latest. Approving them in Rabby did not release it. The run had to be
+> killed.
+>
+> **So do not deploy through `--browser`.** The failure is not theoretical and
+> it occurred at three transactions, not eight. Rehearse again before trusting
+> any change to this conclusion; the cost of learning it was about a tenth of
+> a cent, against the address-shifting restart it prevented.
+
 If the browser wallet merely *holds* a hardware account — Rabby and MetaMask
 both can — use `--ledger`/`--trezor` against that address instead and skip all
 of this. Check the account's source in the wallet's own address list first.
