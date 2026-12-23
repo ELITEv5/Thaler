@@ -4,250 +4,250 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Thaler</title>
-<meta name="description" content="A soft-dollar synthetic minted only against locked collateral on PulseChain. No admin keys, no pause, no blacklist, no upgrade path.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<meta name="description" content="Borrow a dollar-denominated stablecoin against your PLS. No admin keys, no pause, no blacklist, no upgrade path.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 :root{
-  --bg:#0D1014; --panel:#13171D; --panel-2:#171C23; --line:#232A33; --line-2:#2E3741;
-  --ink:#D7DBE0; --ink-dim:#8A929C; --ink-faint:#5D656F;
-  --ok:#4FB477; --warn:#D9A441; --bad:#D4635C; --accent:#D7DBE0;
-  --r:10px; --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --bg:#0B0E12; --panel:#13171D; --panel-2:#181D25; --line:#222A34; --line-2:#2F3945;
+  --ink:#E4E8ED; --ink-dim:#929BA6; --ink-faint:#626B76;
+  --ok:#4FB477; --warn:#D9A441; --bad:#D4635C;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html{-webkit-text-size-adjust:100%}
-body{
-  background:var(--bg); color:var(--ink);
-  font:400 15px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  -webkit-font-smoothing:antialiased; padding-bottom:64px;
-}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;padding-bottom:70px}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
-a{color:inherit}
-
-/* ── header ─────────────────────────────── */
-header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(13,16,20,.88);backdrop-filter:blur(12px);z-index:50}
-.hdr{display:flex;align-items:center;gap:14px;height:62px}
-.mark{width:28px;height:28px;flex:none;border-radius:50%}
-.brand{font-weight:600;letter-spacing:.02em;font-size:15px}
-.brand small{color:var(--ink-faint);font-weight:400;margin-left:7px;letter-spacing:.06em;font-size:11px}
-.spacer{flex:1}
-.pill{
-  font:500 12px/1 Inter;padding:7px 11px;border:1px solid var(--line-2);border-radius:999px;
-  color:var(--ink-dim);display:inline-flex;align-items:center;gap:7px;white-space:nowrap
-}
-.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint);flex:none}
-.dot.live{background:var(--ok)}
-.dot.bad{background:var(--bad)}
+.wrap{max-width:1120px;margin:0 auto;padding:0 18px}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
-.btn{
-  font:500 14px/1 Inter;padding:11px 16px;border-radius:var(--r);border:1px solid var(--line-2);
-  background:var(--panel-2);transition:border-color .15s,background .15s;white-space:nowrap
-}
-.btn:hover:not(:disabled){border-color:#3C4752;background:#1C222A}
-.btn:disabled{opacity:.42;cursor:not-allowed}
-.btn.primary{background:var(--ink);color:#0D1014;border-color:var(--ink);font-weight:600}
-.btn.primary:hover:not(:disabled){background:#fff;border-color:#fff}
-.btn.sm{padding:7px 11px;font-size:12.5px}
-
-/* ── layout ─────────────────────────────── */
-.grid{display:grid;gap:14px;margin-top:22px}
-@media(min-width:900px){.grid.two{grid-template-columns:1.15fr .85fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}
-.card h2{font:600 12px/1 Inter;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:16px}
+header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(11,14,18,.9);backdrop-filter:blur(14px);z-index:60}
+.hdr{display:flex;align-items:center;gap:14px;height:64px}
+.mark{width:30px;height:30px;flex:none}
+.brand{font-weight:600;font-size:16px;letter-spacing:.01em}
+.brand small{color:var(--ink-faint);font-weight:400;margin-left:8px;letter-spacing:.08em;font-size:10.5px}
+.spacer{flex:1}
+.pill{font:500 12px/1 Inter;padding:7px 11px;border:1px solid var(--line-2);border-radius:999px;color:var(--ink-dim);display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint)}
+.dot.live{background:var(--ok)} .dot.bad{background:var(--bad)}
+.btn{font:500 14px/1 Inter;padding:11px 16px;border-radius:10px;border:1px solid var(--line-2);background:var(--panel-2);transition:.15s}
+.btn:hover:not(:disabled){border-color:#3F4B58;background:#1E242D}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.primary{background:var(--ink);color:#0B0E12;border-color:var(--ink);font-weight:650}
+.btn.primary:hover:not(:disabled){background:#fff}
+.btn.sm{padding:7px 12px;font-size:12.5px}
+.btn.lg{padding:15px;font-size:15px;width:100%}
+.grid{display:grid;gap:16px;margin-top:20px}
+@media(min-width:940px){.grid.two{grid-template-columns:1fr 1fr}.grid.side{grid-template-columns:1.25fr .75fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px}
+.card h2{font:600 11.5px/1 Inter;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:18px}
 .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0}
 .row+.row{border-top:1px solid var(--line)}
 .row .k{color:var(--ink-dim);font-size:13.5px}
 .row .v{font-size:14px}
-.hint{color:var(--ink-faint);font-size:12.5px;line-height:1.55}
-.lead{color:var(--ink-dim);font-size:13.5px;line-height:1.55;margin:-4px 0 2px}
-.out .big{display:flex;justify-content:space-between;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line);margin-bottom:4px}
-.out .big .k{color:var(--ink-dim);font-size:13px}
-.out .big .v{font:500 19px/1 var(--mono);color:var(--ink)}
-
-/* ── price strip ────────────────────────── */
-.strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;padding:14px 0 0}
+.hint{color:var(--ink-faint);font-size:12.5px;line-height:1.6}
+.lead{color:var(--ink-dim);font-size:13.5px;line-height:1.55;margin-bottom:14px}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:16px 0 0}
 .px{display:flex;align-items:baseline;gap:9px}
-.px b{font:500 22px/1 var(--mono);letter-spacing:-.02em}
+.px b{font:500 23px/1 var(--mono);letter-spacing:-.02em}
 .px span{color:var(--ink-faint);font-size:12.5px}
-
-/* ── health ─────────────────────────────── */
-.hero{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
-.ratio{font:500 42px/1 var(--mono);letter-spacing:-.03em}
-.ratio.ok{color:var(--ok)} .ratio.warn{color:var(--warn)} .ratio.bad{color:var(--bad)}
-.ratio small{font-size:17px;color:var(--ink-faint);margin-left:3px}
-.bar{height:5px;background:var(--line);border-radius:99px;overflow:hidden;margin:14px 0 8px}
-.bar i{display:block;height:100%;border-radius:99px;transition:width .4s ease,background .3s}
+.ratio{font:500 46px/1 var(--mono);letter-spacing:-.03em}
+.ratio.ok{color:var(--ok)}.ratio.warn{color:var(--warn)}.ratio.bad{color:var(--bad)}
+.ratio small{font-size:18px;color:var(--ink-faint);margin-left:2px}
+.bar{height:6px;background:var(--line);border-radius:99px;overflow:hidden;margin:16px 0 8px;position:relative}
+.bar i{display:block;height:100%;border-radius:99px;transition:width .4s,background .3s}
+.bar u{position:absolute;top:-3px;width:1px;height:12px;background:var(--ink-faint);opacity:.6}
 .ticks{display:flex;justify-content:space-between;font:400 11px/1 var(--mono);color:var(--ink-faint)}
-
-/* ── tabs ───────────────────────────────── */
-.tabs{display:flex;gap:2px;background:var(--panel-2);padding:3px;border-radius:var(--r);margin-bottom:16px;overflow-x:auto}
-.tabs button{flex:1;padding:9px 6px;border-radius:7px;font:500 13px/1 Inter;color:var(--ink-dim);white-space:nowrap}
-.tabs button[aria-selected=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.3)}
-.field{margin:14px 0}
-.field label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-dim);margin-bottom:7px}
-.field label b{color:var(--ink-dim);font-weight:400;font-family:var(--mono);cursor:pointer}
+.tabs{display:flex;gap:2px;background:var(--panel-2);padding:3px;border-radius:11px;margin-bottom:18px;overflow-x:auto}
+.tabs button{flex:1;padding:10px 8px;border-radius:8px;font:500 13px/1 Inter;color:var(--ink-dim);white-space:nowrap}
+.tabs button[aria-selected=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.field{margin:16px 0}
+.field label{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;color:var(--ink-dim);margin-bottom:8px}
+.field label b{color:var(--ink-dim);font-weight:400;font-family:var(--mono);cursor:pointer;font-size:11.5px;border-bottom:1px dashed var(--line-2)}
 .field label b:hover{color:var(--ink)}
-.inp{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line-2);border-radius:var(--r);padding:0 13px;transition:border-color .15s}
-.inp:focus-within{border-color:#46525F}
-.inp input{flex:1;background:none;border:none;outline:none;color:var(--ink);font:500 17px/1 var(--mono);padding:13px 0;min-width:0}
+.inp{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line-2);border-radius:10px;padding:0 14px;transition:border-color .15s}
+.inp:focus-within{border-color:#4B5765}
+.inp.calc{background:var(--panel-2);border-style:dashed}
+.inp input{flex:1;background:none;border:none;outline:none;color:var(--ink);font:500 18px/1 var(--mono);padding:14px 0;min-width:0}
+.inp input[readonly]{color:var(--ink-dim)}
 .inp input::-webkit-outer-spin-button,.inp input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .inp input[type=number]{-moz-appearance:textfield}
 .inp span{color:var(--ink-faint);font:500 13px/1 Inter;flex:none}
-.out{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--r);padding:13px 15px;margin:14px 0;font-size:13px}
-.out .row{padding:5px 0;border:none!important}
-.msg{border-radius:var(--r);padding:11px 13px;font-size:13px;line-height:1.5;margin:12px 0;border:1px solid}
-.msg.err{background:rgba(212,99,92,.08);border-color:rgba(212,99,92,.3);color:#E8938D}
-.msg.ok{background:rgba(79,180,119,.08);border-color:rgba(79,180,119,.3);color:#7FCB9C}
+.seg{display:flex;gap:6px;margin:14px 0}
+.seg button{flex:1;padding:10px 4px;border:1px solid var(--line-2);border-radius:9px;background:var(--panel-2);font:500 12.5px/1.35 Inter;color:var(--ink-dim);text-align:center}
+.seg button em{display:block;font-style:normal;font-family:var(--mono);font-size:14px;color:var(--ink);margin-bottom:3px}
+.seg button[aria-pressed=true]{border-color:var(--ink-dim);background:#222932;color:var(--ink)}
+.out{background:var(--panel-2);border:1px solid var(--line);border-radius:11px;padding:14px 16px;margin:16px 0;font-size:13px}
+.out .row{padding:6px 0;border:none!important}
+.out .big{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line);margin-bottom:4px}
+.out .big .k{color:var(--ink-dim);font-size:13px}
+.out .big .v{font:500 20px/1 var(--mono)}
+.msg{border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.55;margin:12px 0;border:1px solid}
+.msg.err{background:rgba(212,99,92,.08);border-color:rgba(212,99,92,.32);color:#EC9A94}
+.msg.ok{background:rgba(79,180,119,.08);border-color:rgba(79,180,119,.32);color:#84D0A1}
+.msg.warn{background:rgba(217,164,65,.08);border-color:rgba(217,164,65,.32);color:#E5BE78}
 .msg.info{background:var(--panel-2);border-color:var(--line-2);color:var(--ink-dim)}
-.msg code{font-family:var(--mono);font-size:12px;word-break:break-all}
-
-footer{margin-top:40px;padding-top:22px;border-top:1px solid var(--line);color:var(--ink-faint);font-size:12.5px;line-height:1.7}
+.msg code{font-family:var(--mono);font-size:11.5px;word-break:break-all}
+.fix{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.fix div{flex:1;min-width:150px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.fix .t{font-size:11.5px;color:var(--ink-faint);margin-bottom:5px}
+.fix .n{font:500 16px/1 var(--mono)}
+footer{margin-top:44px;padding-top:24px;border-top:1px solid var(--line);color:var(--ink-faint);font-size:12.5px;line-height:1.75}
 footer b{color:var(--ink-dim);font-weight:500}
-.addr{font-family:var(--mono);font-size:11.5px;color:var(--ink-faint);word-break:break-all}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.addr{font-family:var(--mono);font-size:11px;color:#4D555E;word-break:break-all;margin-top:12px}
 </style>
 </head>
 <body>
-
-<header>
- <div class="wrap hdr">
-  <svg class="mark" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#0D1014"/><circle cx="100" cy="100" r="94" fill="none" stroke="#D7DBE0" stroke-width="5"/><g fill="#D7DBE0"><polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/><rect x="84" y="80" width="12" height="68"/><rect x="104" y="80" width="12" height="68"/></g></svg>
-  <div class="brand">Thaler<small>THLR</small></div>
-  <div class="spacer"></div>
-  <div class="pill" id="net"><i class="dot" id="netdot"></i><span id="nettxt">read-only</span></div>
-  <button class="btn" id="connect">Connect</button>
- </div>
-</header>
-
+<header><div class="wrap hdr">
+ <svg class="mark" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#13171D"/><circle cx="100" cy="100" r="93" fill="none" stroke="#E4E8ED" stroke-width="5"/><g fill="#E4E8ED"><polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/><rect x="84" y="80" width="12" height="68"/><rect x="104" y="80" width="12" height="68"/></g></svg>
+ <div class="brand">Thaler<small>THLR</small></div>
+ <div class="spacer"></div>
+ <div class="pill"><i class="dot" id="netdot"></i><span id="nettxt">read-only</span></div>
+ <button class="btn" id="connect">Connect wallet</button>
+</div></header>
 <div class="wrap">
-
  <div class="strip">
-  <div class="px"><b class="num" id="price">—</b><span>USD / PLS</span></div>
-  <div class="px"><span>median age</span><b class="num" id="age" style="font-size:14px">—</b></div>
-  <div class="px"><span>committed vs target</span><b class="num" id="target" style="font-size:14px">—</b></div>
+  <div class="px"><b class="num" id="price">—</b><span>per PLS</span></div>
+  <div class="px"><span>price age</span><b class="num" id="age" style="font-size:14px">—</b></div>
+  <div class="px"><span id="mintstate">—</span></div>
   <button class="btn sm" id="poke" disabled>Poke oracle</button>
  </div>
- <p class="hint" style="margin-top:9px" id="pokehint">
-  Thaler ships with no keeper. The price advances only when somebody calls <code>poke()</code>, which anyone may do once every 30 minutes. A sparse caller is not a broken one — unconsumed step periods are still owed and the next call takes them.
- </p>
+ <p class="hint" style="margin-top:10px">Thaler has no keeper. The price only moves when somebody calls <code>poke()</code> — anyone may, once every 30 minutes. If minting ever stops because the price went stale, poking it starts it again.</p>
 
- <div class="grid two">
-
+ <div class="grid side">
   <div class="card">
-   <h2>Your position</h2>
-   <div id="nopos" class="msg info">Connect a wallet to open a vault. Any address can — there is no permission to request.</div>
+   <h2>Your vault</h2>
+
+   <div id="novault">
+    <p class="lead">You have no vault yet. Lock PLS as collateral and borrow THLR against it — a dollar-denominated coin you can spend or sell, while keeping your PLS.</p>
+    <div class="out" style="margin:0">
+     <div class="row"><span class="k">Anyone may open one</span><span class="num">no permission needed</span></div>
+     <div class="row"><span class="k">Minimum debt</span><span class="num">5.00 THLR</span></div>
+     <div class="row"><span class="k">Minimum ratio</span><span class="num">150%</span></div>
+     <div class="row"><span class="k">Liquidated below</span><span class="num">110%</span></div>
+     <div class="row"><span class="k">Interest</span><span class="num">1.00% / year</span></div>
+    </div>
+   </div>
+
    <div id="pos" hidden>
-    <div class="hero">
+    <div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap">
      <div>
       <div class="ratio" id="cr">—<small>%</small></div>
       <div class="hint" id="crlabel">collateral ratio</div>
      </div>
-     <div style="flex:1;min-width:200px">
-      <div class="bar"><i id="barfill" style="width:0"></i></div>
-      <div class="ticks"><span>110% liquidation</span><span>150% mint floor</span><span>300%</span></div>
+     <div style="flex:1;min-width:220px">
+      <div class="bar"><i id="barfill" style="width:0"></i><u style="left:0"></u><u style="left:21%"></u></div>
+      <div class="ticks"><span>110% liquidated</span><span>150% floor</span><span>300%+</span></div>
      </div>
     </div>
+
+    <div id="health" class="msg" hidden></div>
+
+    <div id="fixbox" hidden>
+     <p class="hint" style="margin-top:16px">To get back to a 150% ratio, do <b>either</b> of these:</p>
+     <div class="fix">
+      <div><div class="t">Deposit more PLS</div><div class="n" id="fix-dep">—</div></div>
+      <div><div class="t">Or repay THLR</div><div class="n" id="fix-rep">—</div></div>
+     </div>
+    </div>
+
     <div style="margin-top:18px">
-     <div class="row"><span class="k">Collateral</span><span class="v num" id="col">—</span></div>
-     <div class="row"><span class="k">Debt</span><span class="v num" id="debt">—</span></div>
-     <div class="row"><span class="k">Liquidation price</span><span class="v num" id="liqpx">—</span></div>
-     <div class="row"><span class="k">Available to borrow</span><span class="v num" id="maxmint">—</span></div>
-     <div class="row"><span class="k">THLR balance</span><span class="v num" id="bal">—</span></div>
+     <div class="row"><span class="k">Collateral locked</span><span class="v num" id="col">—</span></div>
+     <div class="row"><span class="k">Collateral value</span><span class="v num" id="colusd">—</span></div>
+     <div class="row"><span class="k">Debt owed</span><span class="v num" id="debt">—</span></div>
+     <div class="row"><span class="k">Liquidated if PLS falls to</span><span class="v num" id="liqpx">—</span></div>
+     <div class="row"><span class="k">Still available to borrow</span><span class="v num" id="maxmint">—</span></div>
+     <div class="row"><span class="k">Withdrawable collateral</span><span class="v num" id="freecol">—</span></div>
     </div>
    </div>
   </div>
 
   <div class="card">
+   <h2>System</h2>
+   <div class="row"><span class="k">THLR in existence</span><span class="v num" id="s-supply">—</span></div>
+   <div class="row"><span class="k">Borrowing limit</span><span class="v num" id="s-ceiling">—</span></div>
+   <div class="row"><span class="k">Limit used</span><span class="v num" id="s-used">—</span></div>
+   <div class="row"><span class="k">PLS locked</span><span class="v num" id="s-col">—</span></div>
+   <div class="row"><span class="k">Open vaults</span><span class="v num" id="s-vaults">—</span></div>
+   <div class="row"><span class="k">Stability Pool</span><span class="v num" id="s-sp">—</span></div>
+   <p class="hint" style="margin-top:14px">The limit caps THLR <b>creation</b>. Depositing collateral is never capped, so the limit is not a ceiling on what is at risk.</p>
+  </div>
+ </div>
+
+ <div class="grid side">
+  <div class="card">
    <h2>Act</h2>
    <div class="tabs" role="tablist">
-    <button role="tab" aria-selected="true"  data-t="open">Borrow</button>
-    <button role="tab" aria-selected="false" data-t="deposit">Add</button>
-    <button role="tab" aria-selected="false" data-t="borrow">Mint</button>
+    <button role="tab" aria-selected="true"  data-t="borrow">Borrow</button>
+    <button role="tab" aria-selected="false" data-t="deposit">Add collateral</button>
     <button role="tab" aria-selected="false" data-t="repay">Repay</button>
     <button role="tab" aria-selected="false" data-t="withdraw">Withdraw</button>
     <button role="tab" aria-selected="false" data-t="close">Close</button>
    </div>
 
-   <div data-p="open">
-    <p class="lead">Lock PLS and receive THLR in a single transaction, at a 155% ratio.</p>
-    <div class="field"><label>You deposit <b data-max="pls">max</b></label>
-     <div class="inp"><input id="i-open" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>PLS</span></div></div>
+   <div data-p="borrow">
+    <p class="lead">Say how much THLR you want. Thaler works out the PLS you must lock.</p>
+    <div class="field"><label>I want to borrow</label>
+     <div class="inp"><input id="i-thlr" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>THLR</span></div></div>
+    <div class="seg" id="safety" role="group" aria-label="Safety level">
+     <button data-r="155" aria-pressed="false"><em>155%</em>most borrowed<br>riskiest</button>
+     <button data-r="200" aria-pressed="true"><em>200%</em>balanced</button>
+     <button data-r="300" aria-pressed="false"><em>300%</em>cautious</button>
+    </div>
+    <div class="field"><label>You must deposit <b data-max="affordable">what can I afford?</b></label>
+     <div class="inp calc"><input id="i-pls" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>PLS</span></div></div>
+    <p class="hint">Edit either box — the other follows. Deposit more than the minimum and your ratio rises.</p>
    </div>
 
    <div data-p="deposit" hidden>
-    <p class="lead">Add collateral without borrowing. This raises your ratio and your borrowing room.</p>
-    <div class="field"><label>You deposit <b data-max="pls">max</b></label>
-     <div class="inp"><input id="i-deposit" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>PLS</span></div></div>
-   </div>
-
-   <div data-p="borrow" hidden>
-    <p class="lead">Borrow against collateral you have already deposited. Minimum debt is 5 THLR.</p>
-    <div class="field"><label>You borrow <b data-max="mint">max</b></label>
-     <div class="inp"><input id="i-borrow" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>THLR</span></div></div>
+    <p class="lead">Add PLS to an existing vault. This raises your ratio and your borrowing room without creating any THLR.</p>
+    <div class="field"><label>Deposit <b data-max="wallet">wallet max</b></label>
+     <div class="inp"><input id="i-deposit" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>PLS</span></div></div>
    </div>
 
    <div data-p="repay" hidden>
-    <p class="lead">Burn THLR to reduce your debt. Cannot leave less than 5 THLR outstanding &mdash; use Close for the rest.</p>
-    <div class="field"><label>You repay <b data-max="debt">max</b></label>
-     <div class="inp"><input id="i-repay" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>THLR</span></div></div>
+    <p class="lead">Burn THLR to cut your debt and raise your ratio.</p>
+    <div class="field"><label>Repay <b data-max="debt">all of it</b></label>
+     <div class="inp"><input id="i-repay" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>THLR</span></div></div>
+    <p class="hint">A partial repayment cannot leave less than 5 THLR outstanding. Repaying everything here clears the debt but leaves your collateral locked — use Close to get the PLS back too.</p>
    </div>
 
    <div data-p="withdraw" hidden>
-    <p class="lead">Take collateral back out, down to a 150% ratio. Blocked for five minutes after any deposit.</p>
-    <div class="field"><label>You withdraw <b data-max="col">max</b></label>
-     <div class="inp"><input id="i-withdraw" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>PLS</span></div></div>
+    <p class="lead">Take collateral back out, down to a 150% ratio.</p>
+    <div class="field"><label>Withdraw <b data-max="free">max safe</b></label>
+     <div class="inp"><input id="i-withdraw" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>PLS</span></div></div>
+    <p class="hint">Locked for five minutes after any deposit.</p>
    </div>
 
    <div data-p="close" hidden>
-    <p class="lead">Repay the whole debt and take back all collateral in one transaction. You need THLR at least equal to your debt.</p>
+    <p class="lead">Repay everything and take back all your collateral, in one transaction.</p>
    </div>
 
    <div id="preview" class="out" hidden></div>
    <div id="msg"></div>
-   <button class="btn primary" id="go" style="width:100%" disabled>Connect wallet</button>
-   <p class="hint" id="walletbal" style="margin-top:10px;text-align:center"></p>
+   <button class="btn primary lg" id="go" disabled>Connect wallet</button>
+   <p class="hint" id="walletbal" style="margin-top:11px;text-align:center"></p>
   </div>
- </div>
 
- <div class="grid two">
   <div class="card">
    <h2>Stability Pool</h2>
+   <p class="lead">Deposit THLR to earn liquidation discounts and a share of interest. You are paid in PLS.</p>
    <div class="row"><span class="k">Your deposit</span><span class="v num" id="sp-mine">—</span></div>
-   <div class="row"><span class="k">Claimable collateral</span><span class="v num" id="sp-gain">—</span></div>
+   <div class="row"><span class="k">PLS you can claim</span><span class="v num" id="sp-gain">—</span></div>
    <div class="row"><span class="k">Pool size</span><span class="v num" id="sp-size">—</span></div>
-   <div class="row"><span class="k">Share of total debt</span><span class="v num" id="sp-cover">—</span></div>
-   <div class="field"><label>Deposit or withdraw <b data-max="sp">max</b></label>
-    <div class="inp"><input id="i-sp" type="number" inputmode="decimal" placeholder="0.0" step="any" min="0"><span>THLR</span></div></div>
+   <div class="row"><span class="k">Covers this much debt</span><span class="v num" id="sp-cover">—</span></div>
+   <div class="field"><label>Amount <b data-max="spin">balance</b> <b data-max="spout">deposited</b></label>
+    <div class="inp"><input id="i-sp" type="number" inputmode="decimal" placeholder="0.00" step="any" min="0"><span>THLR</span></div></div>
    <div style="display:flex;gap:8px;flex-wrap:wrap">
-    <button class="btn" id="sp-in"  disabled style="flex:1">Deposit</button>
+    <button class="btn" id="sp-in" disabled style="flex:1">Deposit</button>
     <button class="btn" id="sp-out" disabled style="flex:1">Withdraw</button>
-    <button class="btn" id="sp-claim" disabled style="flex:1">Claim</button>
+    <button class="btn" id="sp-claim" disabled style="flex:1">Claim PLS</button>
    </div>
-   <p class="hint" style="margin-top:12px">
-    Depositors absorb liquidation losses first and are paid from the liquidation discount plus a share of interest. Deposits are uncapped, so <b>returns fall as more depositors arrive</b>. A ten-minute cooldown applies to withdrawals.
-   </p>
-  </div>
-
-  <div class="card">
-   <h2>System</h2>
-   <div class="row"><span class="k">THLR supply</span><span class="v num" id="s-supply">—</span></div>
-   <div class="row"><span class="k">Total debt</span><span class="v num" id="s-debt">—</span></div>
-   <div class="row"><span class="k">Effective ceiling</span><span class="v num" id="s-ceiling">—</span></div>
-   <div class="row"><span class="k">Ceiling used</span><span class="v num" id="s-used">—</span></div>
-   <div class="row"><span class="k">Total collateral</span><span class="v num" id="s-col">—</span></div>
-   <div class="row"><span class="k">Open vaults</span><span class="v num" id="s-vaults">—</span></div>
-   <div class="row"><span class="k">Minting</span><span class="v num" id="s-safe">—</span></div>
-   <p class="hint" style="margin-top:12px">
-    The ceiling caps THLR <b>creation</b>. Collateral and Stability Pool deposits are uncapped, so it is not a bound on what is at risk.
-   </p>
+   <p class="hint" style="margin-top:14px"><b>Depositors take losses first.</b> When a vault is liquidated your THLR is burned and you receive its PLS at a discount — profitable while the discount exceeds the shortfall, and a loss when it does not. Deposits are uncapped, so returns fall as more people join. Withdrawals lock for ten minutes after a deposit.</p>
   </div>
  </div>
 
  <footer>
-  <p><b>No admin keys, no pause, no blacklist, no upgrade path.</b> Nobody can freeze this, including its author. If the oracle is stale, poke it. If your ratio falls below 110%, anyone may liquidate you and will be paid to do so.</p>
-  <p style="margin-top:12px" class="addr" id="addrs"></p>
+  <p><b>No admin keys, no pause, no blacklist, no upgrade path.</b> Nobody can freeze this, including the person who wrote it. There is no support desk and no reversals. If your ratio falls below 110% anyone may liquidate you, and the protocol pays them to do it.</p>
+  <p class="addr" id="addrs"></p>
  </footer>
 </div>
 
@@ -255,21 +255,17 @@ footer b{color:var(--ink-dim);font-weight:500}
 <script>
 (()=>{
 "use strict";
-const E = window.ethers;
-const CHAIN = 369n, CHAIN_HEX = "0x171";
-const RPC = "https://rpc.pulsechain.com";
-const A = {
-  thlr:   "0x42120CaeAeB97FF51A43d9d94f907b2305D18985",
-  oracle: "0x2d90F379CF56897E8CA2E4e67A4F5c872F03610a",
-  vault:  "0xdb6F36dA27483D9DC572c7B4904456b482ae200f",
-  sorted: "0x7bD7b6866A238eA8F9A2Ad712320baeEC4c8c8e7",
-  lens:   "0xF4fa1E2394Ad6bd3a1669067001839b096235355",
-};
-const Z = "0x0000000000000000000000000000000000000000";
+const E=window.ethers, CHAIN=369n, CHAIN_HEX="0x171", RPC="https://rpc.pulsechain.com";
+const A={thlr:"0x42120CaeAeB97FF51A43d9d94f907b2305D18985",
+         oracle:"0x2d90F379CF56897E8CA2E4e67A4F5c872F03610a",
+         vault:"0xdb6F36dA27483D9DC572c7B4904456b482ae200f",
+         sorted:"0x7bD7b6866A238eA8F9A2Ad712320baeEC4c8c8e7",
+         lens:"0xF4fa1E2394Ad6bd3a1669067001839b096235355"};
+const Z="0x0000000000000000000000000000000000000000";
+const U=10n**18n, MAXU=(1n<<256n)-1n;
+const MIN_DEBT=5n*U, FLOOR=150n, LIQ=110n, AUTO=155n;
+const GAS_RESERVE=20000n*U;   // PLS held back so a max deposit can still pay gas
 
-// Every custom error from all four contracts. Without these ethers cannot
-// decode a revert and the simulation reports "unknown custom error", which
-// tells the user nothing and defeats the point of simulating.
 const ERRORS = [
    "error AddressEmptyCode(address)",
    "error AddressInsufficientBalance(address)",
@@ -342,403 +338,462 @@ const ERRORS = [
    "error ZeroNICR()"
 ];
 
-const ABI = {
-  vault:[
-   "function depositPLS(address,address) payable",
-   "function depositAndMintPLS(address,address) payable",
-   "function mint(uint256,address,address)",
-   "function repay(uint256,address,address)",
-   "function withdrawPLS(uint256,address,address)",
-   "function closeVault()",
-   "function provideToStabilityPool(uint256)",
-   "function withdrawFromStabilityPool(uint256)",
-   "function claimCollateralGain()",
-   "function totalDebt() view returns (uint256)",
-   "function totalCollateral() view returns (uint256)",
-   "function totalStabilityDeposits() view returns (uint256)",
-   "function effectiveDebtCeiling() view returns (uint256)",
-   "function isUXSafe() view returns (bool)",
-   "function getCompoundedStabilityDeposit(address) view returns (uint256)",
-   "function getDepositorCollateralGain(address) view returns (uint256)",
-   "function debtOf(address) view returns (uint256)",
-  ],
-  lens:[
-   "function vaultInfo(address) view returns (uint256,uint256,uint256,uint256,uint64,uint64,bool)",
-   "function maxMint(address) view returns (uint256)",
-   "function pokeStatus() view returns (uint256,uint256,uint256,bool,uint256,uint256,uint256,bool)",
-   "function getStabilityPoolStats() view returns (uint256,uint256,uint256,uint128,uint128)",
-   "function borrowerCount() view returns (uint256)",
-  ],
-  oracle:["function poke()","function medianAge() view returns (uint256)"],
-  thlr:[
-   "function balanceOf(address) view returns (uint256)",
-   "function totalSupply() view returns (uint256)",
-   "function approve(address,uint256) returns (bool)",
-   "function allowance(address,address) view returns (uint256)",
-  ],
-};
-for(const k of Object.keys(ABI)) ABI[k] = ABI[k].concat(ERRORS);
+const ABI={
+ vault:["function depositPLS(address,address) payable",
+  "function depositAndMintPLS(address,address) payable",
+  "function mint(uint256,address,address)","function repay(uint256,address,address)",
+  "function withdrawPLS(uint256,address,address)","function closeVault()",
+  "function provideToStabilityPool(uint256)","function withdrawFromStabilityPool(uint256)",
+  "function claimCollateralGain()",
+  "function totalDebt() view returns (uint256)","function totalCollateral() view returns (uint256)",
+  "function totalStabilityDeposits() view returns (uint256)",
+  "function effectiveDebtCeiling() view returns (uint256)","function isUXSafe() view returns (bool)",
+  "function getCompoundedStabilityDeposit(address) view returns (uint256)",
+  "function getDepositorCollateralGain(address) view returns (uint256)"],
+ lens:["function vaultInfo(address) view returns (uint256,uint256,uint256,uint256,uint64,uint64,bool)",
+  "function maxMint(address) view returns (uint256)",
+  "function repayToHealth(address) view returns (uint256)",
+  "function pokeStatus() view returns (uint256,uint256,uint256,bool,uint256,uint256,uint256,bool)",
+  "function borrowerCount() view returns (uint256)"],
+ oracle:["function poke()"],
+ thlr:["function balanceOf(address) view returns (uint256)","function totalSupply() view returns (uint256)",
+  "function approve(address,uint256) returns (bool)","function allowance(address,address) view returns (uint256)"]};
+for(const k of Object.keys(ABI)) ABI[k]=ABI[k].concat(ERRORS);
 
-const ro = new E.JsonRpcProvider(RPC, {chainId:369, name:"pulsechain"});
-let signer=null, me=null, tab="open", S={};
-// PLS kept back so a max deposit still leaves gas for the transaction itself.
-const GAS_RESERVE = 20000n*(10n**18n);
-const $ = s=>document.querySelector(s);
-const LABEL={open:"Deposit & borrow",deposit:"Deposit collateral",borrow:"Borrow THLR",repay:"Repay THLR",withdraw:"Withdraw PLS",close:"Close vault"};
-const C = (a,abi,p)=>new E.Contract(a,abi,p||ro);
+const SAYS={
+ DebtBelowMinimum:"That would leave less than the 5 THLR minimum debt. Borrow at least 5 THLR, or use Close to clear the position entirely.",
+ DebtCeilingReached:"The system borrowing limit is full. No more THLR can be created right now.",
+ VaultCapReached:"More than one vault is allowed to borrow. The per-vault cap is a tenth of total capacity.",
+ InsufficientCollateral:"Not enough collateral. A vault must stay at or above 150%.",
+ SystemNotSafe:"Borrowing is paused because the price is stale. Poke the oracle, then try again.",
+ PriceUnavailable:"The oracle has no usable price right now.",
+ PriceTooStale:"The price is too old to act on. Poke the oracle first.",
+ OracleDead:"The oracle cannot see enough healthy pools to form a price.",
+ PokeCooldown:"The oracle was poked recently. It accepts one call every 30 minutes.",
+ WithdrawCooldown:"Collateral is locked for five minutes after a deposit. Try again shortly.",
+ StabilityCooldown:"Stability Pool withdrawals are locked for ten minutes after a deposit.",
+ AmountTooSmall:"That amount is too small for the contract to act on.",
+ ZeroAmount:"Enter an amount above zero.",
+ NoDebt:"This vault has no debt.",
+ NoDeposit:"You have nothing in the Stability Pool.",
+ NothingToWithdraw:"There is nothing to withdraw.",
+ StabilityPoolEmpty:"The Stability Pool is empty.",
+ VaultIsSafe:"That vault is above the liquidation threshold.",
+ ERC20InsufficientBalance:"You do not hold enough THLR.",
+ ERC20InsufficientAllowance:"The vault is not approved to spend that much THLR.",
+ TransferFailed:"The PLS transfer failed.",
+ ReentrancyGuardReentrantCall:"Reentrant call rejected."};
 
-/* ── formatting (BigInt only; never parse amounts as float) ─────────── */
-const U = 10n**18n;
+const ro=new E.JsonRpcProvider(RPC,{chainId:369,name:"pulsechain"});
+const $=s=>document.querySelector(s);
+const C=(a,abi,p)=>new E.Contract(a,abi,p||ro);
+let signer=null, me=null, tab="borrow", ratio=200n, S={}, lock=false;
+const LABEL={borrow:"Deposit & borrow",deposit:"Deposit collateral",repay:"Repay THLR",withdraw:"Withdraw PLS",close:"Close vault"};
+
+/* ── formatting: BigInt in, string out. Number only at render. ─────── */
 function fmt(v,dp=2){
   if(v===undefined||v===null) return "—";
-  const n = Number(E.formatUnits(v,18));
+  if(v>=MAXU/2n) return "∞";
+  const n=Number(E.formatUnits(v,18));
   if(n===0) return "0";
   if(n<0.0001) return n.toExponential(2);
   return n.toLocaleString("en-US",{minimumFractionDigits:dp,maximumFractionDigits:dp});
 }
-const fPLS  = v=>fmt(v,v!==undefined&&v<10n**21n?4:0)+" PLS";
-const fTHLR = v=>fmt(v,2)+" THLR";
-function fUSD(p){ // 1e18-scaled USD per PLS
-  if(!p) return "—";
-  const n = Number(E.formatUnits(p,18));
-  return "$"+n.toFixed(n<0.001?9:4).replace(/0+$/,"").replace(/\.$/,"");
-}
-function fDur(s){
-  s = Number(s);
-  if(!isFinite(s)||s<0) return "—";
-  if(s<60) return s+"s";
-  if(s<3600) return Math.floor(s/60)+"m";
-  if(s<86400) return Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m";
-  return Math.floor(s/86400)+"d";
-}
-const MAXU = (1n<<256n)-1n;
-function fRatio(r){
-  if(r===undefined||r===null) return "—";
-  if(r>=MAXU/2n) return "∞";
-  return (Number(r)).toFixed(0);
-}
-/** Parse a decimal string to wei without ever touching Number. */
-function toWei(s){
-  s = String(s==null?"":s).trim();
+const fPLS=v=>fmt(v,(v!==undefined&&v!==null&&v<10n**21n)?4:0)+" PLS";
+const fTHLR=v=>fmt(v,2)+" THLR";
+function fUSD(p,dp){ if(p===undefined||p===null) return "—";
+  const n=Number(E.formatUnits(p,18));
+  return "$"+n.toFixed(dp!==undefined?dp:(n<0.001?9:2)).replace(/(\.\d*?)0+$/,"$1").replace(/\.$/,""); }
+function fDur(s){ s=Number(s); if(!isFinite(s)||s<0) return "—";
+  if(s<60) return Math.max(0,Math.round(s))+"s";
+  if(s<3600) return Math.floor(s/60)+"m"; if(s<86400) return Math.floor(s/3600)+"h";
+  return Math.floor(s/86400)+"d"; }
+const fPct=r=>(r===undefined||r===null)?"—":(r>=MAXU/2n?"∞":String(r)+"%");
+function toWei(s){ s=String(s==null?"":s).trim();
   if(!s||!/^\d*\.?\d*$/.test(s)) return null;
-  try{ const v = E.parseUnits(s||"0",18); return v<0n?null:v; }catch{ return null; }
+  try{ const v=E.parseUnits(s||"0",18); return v<0n?null:v; }catch{ return null; } }
+
+/* ── core maths, all BigInt ─────────────────────────────────────────── */
+/** Ceiling division. Truncation here is not cosmetic: collateral requirements
+ *  rounded DOWN leave the position a wei under the floor, and the contract
+ *  rejects it. Every requirement rounds up, every allowance rounds down. */
+const ceilDiv=(a,b)=> b===0n ? 0n : (a+b-1n)/b;
+/** Round wei to `dp` decimal places for display in an input. Requirements
+ *  round UP so the shown figure is still enough; allowances round DOWN so the
+ *  shown figure is still permitted. Full 18-decimal strings are unreadable and
+ *  nobody types them. */
+function quant(v,dp,up){
+  const step=10n**BigInt(18-dp);
+  return E.formatUnits(up ? ceilDiv(v,step)*step : (v/step)*step, 18);
+}
+const usdOf  = (pls,px)=> (pls*px)/U;                    // PLS -> 1e18 USD
+const plsFor = (usd,px)=> px>0n ? (usd*U)/px : 0n;       // USD -> PLS
+const ratioOf= (col,debt,px)=> debt>0n ? (col*px*100n)/(U*debt) : null;
+const liqPxOf= (col,debt)=> col>0n&&debt>0n ? (debt*LIQ*U)/(col*100n) : null;
+/** PLS to lock for `thlr` of debt at `pct`% ratio. */
+const plsNeeded=(thlr,pct,px)=> px>0n ? ceilDiv(thlr*pct*U, 100n*px) : 0n;
+/** THLR borrowable against `pls` at `pct`%. */
+const thlrFrom =(pls,pct,px)=> pct>0n ? (usdOf(pls,px)*100n)/pct : 0n;
+/** Collateral a position must hold to sit at exactly `pct`%, rounded UP. */
+const needFor=(debt,pct,px)=> px===0n ? 0n : ceilDiv(debt*pct*U, 100n*px);
+/** Collateral removable while STILL meeting the 150% floor. Rounds the
+ *  requirement up, so the remainder is >= 150% and the contract accepts it. */
+function freeCollateral(col,debt,px){
+  if(debt===0n) return col;
+  if(px===0n) return 0n;
+  const need=needFor(debt,FLOOR,px);
+  return col>need ? col-need : 0n;
+}
+/** PLS to deposit to restore the 150% floor, rounded UP so it actually gets
+ *  there rather than landing a wei short. */
+function depositToHealth(col,debt,px){
+  if(debt===0n||px===0n) return 0n;
+  const need=needFor(debt,FLOOR,px);
+  return col>=need ? 0n : need-col;
 }
 
-const SAYS = {
-  DebtBelowMinimum:"That would leave less than the 5 THLR minimum debt. Borrow more, or use Close to clear the position entirely.",
-  DebtCeilingReached:"The system debt ceiling is full. No more THLR can be created right now.",
-  VaultCapReached:"That is more than one vault is allowed to borrow. The per-vault cap is a tenth of total capacity.",
-  InsufficientCollateral:"Not enough collateral. A position must stay at or above 150%.",
-  SystemNotSafe:"Minting is paused because the oracle price is stale. Poke the oracle, then try again.",
-  PriceUnavailable:"The oracle has no usable price right now.",
-  PriceTooStale:"The oracle price is too old to act on. Poke it first.",
-  OracleDead:"The oracle has no quorum of healthy pools.",
-  PokeCooldown:"The oracle was poked recently. It accepts one call every 30 minutes.",
-  WithdrawCooldown:"Collateral is locked for five minutes after a deposit.",
-  StabilityCooldown:"Stability Pool withdrawals are locked for ten minutes after a deposit.",
-  AmountTooSmall:"That amount is too small for the contract to act on.",
-  ZeroAmount:"Enter an amount above zero.",
-  NoDebt:"This vault has no debt.",
-  NoDeposit:"You have nothing in the Stability Pool.",
-  NothingToWithdraw:"There is nothing to withdraw.",
-  StabilityPoolEmpty:"The Stability Pool is empty.",
-  VaultIsSafe:"That vault is above the liquidation threshold.",
-  SelfLiquidation:"You cannot liquidate your own vault.",
-  ERC20InsufficientBalance:"You do not hold enough THLR.",
-  ERC20InsufficientAllowance:"The vault is not approved to spend that much THLR.",
-  TransferFailed:"The PLS transfer failed.",
-};
-function note(kind,html){ $("#msg").innerHTML = html?`<div class="msg ${kind}">${html}</div>`:""; }
-const esc = s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
+function note(k,h){ $("#msg").innerHTML=h?`<div class="msg ${k}">${h}</div>`:""; }
+const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
 function reason(e){
-  const s = e?.shortMessage||e?.info?.error?.message||e?.reason||e?.message||String(e);
+  const s=e?.shortMessage||e?.info?.error?.message||e?.reason||e?.message||String(e);
   if(/user rejected|ACTION_REJECTED/i.test(s)) return "Rejected in wallet.";
   if(/insufficient funds/i.test(s)) return "Your wallet does not hold that much PLS, once gas is allowed for.";
-  // ethers puts the decoded custom error name on the error object once the
-  // error ABI is present; fall back to scraping the message if not.
-  let name = e?.revert?.name;
-  if(!name){
-    const m = /custom error '([A-Za-z0-9_]+)/.exec(s);
-    if(m) name = m[1];
-  }
-  if(name && SAYS[name]) return SAYS[name];
-  if(name) return name.replace(/([a-z])([A-Z])/g,"$1 $2")+".";
-  const m2 = /reason="([^"]+)"|execution reverted:?\s*([^"]*)/.exec(s);
-  return (m2&&(m2[1]||m2[2])||"").trim() || s.slice(0,180);
+  let n=e?.revert?.name;
+  if(!n){ const m=/custom error '([A-Za-z0-9_]+)/.exec(s); if(m) n=m[1]; }
+  if(n&&SAYS[n]) return SAYS[n];
+  if(n) return n.replace(/([a-z])([A-Z])/g,"$1 $2")+".";
+  const m2=/reason="([^"]+)"|execution reverted:?\s*([^"]*)/.exec(s);
+  return (m2&&(m2[1]||m2[2])||"").trim()||s.slice(0,180);
 }
 
-/* ── read ──────────────────────────────────────────────────────────── */
+/* ── read ───────────────────────────────────────────────────────────── */
 async function refresh(){
-  try{
-    const lens  = C(A.lens,ABI.lens), vault = C(A.vault,ABI.vault), thlr = C(A.thlr,ABI.thlr);
-    const [pk, spStats, supply, td, tc, ceil, safe, n] = await Promise.all([
-      lens.pokeStatus(), lens.getStabilityPoolStats(), thlr.totalSupply(),
-      vault.totalDebt(), vault.totalCollateral(), vault.effectiveDebtCeiling(),
-      vault.isUXSafe(), lens.borrowerCount(),
-    ]);
-    S.price = pk[0]; S.target = pk[1]; S.pokeable = pk[3]; S.untilPoke = pk[4];
-    S.mintable = pk[7]; S.ceiling = ceil; S.totalDebt = td;
-
-    $("#price").textContent = fUSD(pk[0]);
-    $("#age").textContent   = fDur(pk[2]);
-    // pendingTarget() is 0 when no move is pending — not a price of zero.
-    $("#target").textContent= (pk[1]===0n||pk[1]===pk[0]) ? "at target" : fUSD(pk[0])+" → "+fUSD(pk[1]);
-    const pokeBtn = $("#poke");
-    pokeBtn.disabled = !(signer && pk[3]);
-    pokeBtn.textContent = pk[3] ? "Poke oracle" : "Poke in "+fDur(pk[4]);
-
-    $("#s-supply").textContent  = fTHLR(supply);
-    $("#s-debt").textContent    = fTHLR(td);
-    $("#s-ceiling").textContent = fTHLR(ceil);
-    $("#s-used").textContent    = ceil>0n ? (Number(td*10000n/ceil)/100).toFixed(1)+"%" : "—";
-    $("#s-col").textContent     = fPLS(tc);
-    $("#s-vaults").textContent  = String(n);
-    $("#s-safe").textContent    = safe ? "open" : "paused — oracle stale";
-    $("#s-safe").style.color    = safe ? "var(--ok)" : "var(--warn)";
-
-    S.spTotal = spStats[0];
-    $("#sp-size").textContent  = fTHLR(spStats[0]);
-    $("#sp-cover").textContent = td>0n ? (Number(spStats[0]*10000n/td)/100).toFixed(1)+"%" : "—";
-
-    if(me) await refreshMe();
-    renderPreview();
-  }catch(e){ console.error(e); note("err","Could not read chain state. "+esc(reason(e))); }
+ try{
+  const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault), thlr=C(A.thlr,ABI.thlr);
+  const [pk,supply,td,tc,ceil,safe,n,spTot]=await Promise.all([
+   lens.pokeStatus(), thlr.totalSupply(), vault.totalDebt(), vault.totalCollateral(),
+   vault.effectiveDebtCeiling(), vault.isUXSafe(), lens.borrowerCount(), vault.totalStabilityDeposits()]);
+  S.price=pk[0]; S.safe=safe; S.ceiling=ceil; S.totalDebt=td;
+  $("#price").textContent=fUSD(pk[0],9);
+  $("#age").textContent=fDur(pk[2]);
+  const ms=$("#mintstate");
+  ms.textContent=safe?"borrowing open":"borrowing paused — price stale";
+  ms.style.color=safe?"var(--ok)":"var(--warn)";
+  const pb=$("#poke");
+  pb.disabled=!(signer&&pk[3]);
+  pb.textContent=pk[3]?"Poke oracle":"Poke in "+fDur(pk[4]);
+  $("#s-supply").textContent=fTHLR(supply);
+  $("#s-ceiling").textContent=fTHLR(ceil);
+  $("#s-used").textContent=ceil>0n?(Number(td*10000n/ceil)/100).toFixed(1)+"%":"—";
+  $("#s-col").textContent=fPLS(tc);
+  $("#s-vaults").textContent=String(n);
+  $("#s-sp").textContent=fTHLR(spTot);
+  $("#sp-size").textContent=fTHLR(spTot);
+  $("#sp-cover").textContent=td>0n?(Number(spTot*10000n/td)/100).toFixed(1)+"%":"—";
+  if(me) await refreshMe();
+  recalc(); render();
+ }catch(e){ console.error(e); note("err","Could not read chain state. "+esc(reason(e))); }
 }
 
 async function refreshMe(){
-  const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault), thlr=C(A.thlr,ABI.thlr);
-  const [vi, mm, bal, spMine, spGain, native] = await Promise.all([
-    lens.vaultInfo(me), lens.maxMint(me), thlr.balanceOf(me),
-    vault.getCompoundedStabilityDeposit(me).catch(()=>0n),
-    vault.getDepositorCollateralGain(me).catch(()=>0n),
-    ro.getBalance(me),
-  ]);
-  S.col=vi[0]; S.debt=vi[1]; S.cr=vi[2]; S.maxMint=mm; S.bal=bal; S.spMine=spMine; S.native=native;
-  S.maxPls = native>GAS_RESERVE ? native-GAS_RESERVE : 0n;
-  $("#walletbal").textContent = `wallet: ${fPLS(native)}  \u00b7  ${fTHLR(bal)}`;
-  $("#nopos").hidden = true; $("#pos").hidden = false;
+ const lens=C(A.lens,ABI.lens), vault=C(A.vault,ABI.vault), thlr=C(A.thlr,ABI.thlr);
+ const [vi,mm,rth,bal,spMine,spGain,native]=await Promise.all([
+  lens.vaultInfo(me), lens.maxMint(me), lens.repayToHealth(me).catch(()=>0n), thlr.balanceOf(me),
+  vault.getCompoundedStabilityDeposit(me).catch(()=>0n),
+  vault.getDepositorCollateralGain(me).catch(()=>0n), ro.getBalance(me)]);
+ S.col=vi[0]; S.debt=vi[1]; S.cr=vi[2]; S.maxMint=mm; S.repayToHealth=rth;
+ S.bal=bal; S.spMine=spMine; S.spGain=spGain; S.native=native;
+ S.maxPls=native>GAS_RESERVE?native-GAS_RESERVE:0n;
+ S.free=freeCollateral(vi[0],vi[1],S.price||0n);
+ S.depToHealth=depositToHealth(vi[0],vi[1],S.price||0n);
 
-  const cr = vi[2], inf = cr>=MAXU/2n;
-  $("#cr").innerHTML = fRatio(cr)+(inf?"":"<small>%</small>");
-  const crn = inf?999:Number(cr);
-  const cls = vi[1]===0n ? "" : crn<110?"bad":crn<150?"warn":"ok";
-  $("#cr").className = "ratio "+cls;
-  $("#crlabel").textContent = vi[1]===0n ? "no debt" :
-    crn<110 ? "liquidatable by anyone, right now" :
-    crn<150 ? "below the mint floor — cannot borrow more" : "collateral ratio";
-  const pct = Math.max(0,Math.min(100,(crn-110)/(300-110)*100));
-  const fill = $("#barfill");
-  fill.style.width = (vi[1]===0n?100:pct)+"%";
-  fill.style.background = vi[1]===0n?"var(--line-2)":crn<110?"var(--bad)":crn<150?"var(--warn)":"var(--ok)";
+ const has=vi[0]>0n||vi[1]>0n;
+ $("#novault").hidden=has; $("#pos").hidden=!has;
+ $("#walletbal").textContent=`wallet: ${fPLS(native)}  ·  ${fTHLR(bal)}`;
 
-  $("#col").textContent = fPLS(vi[0]);
-  $("#debt").textContent = fTHLR(vi[1]);
-  $("#maxmint").textContent = fTHLR(mm);
-  $("#bal").textContent = fTHLR(bal);
-  // liquidation price: debt*110 / (collateral*100), carried to 1e18
-  $("#liqpx").textContent = (vi[0]>0n && vi[1]>0n)
-    ? fUSD(vi[1]*110n*U/(vi[0]*100n)) + "  ("+(crn<110?"breached":"−"+(100-110/crn*100).toFixed(1)+"%")+")"
-    : "—";
+ if(has){
+  const inf=vi[2]>=MAXU/2n, crn=inf?999:Number(vi[2]);
+  $("#cr").innerHTML=inf?"∞":String(vi[2])+"<small>%</small>";
+  const cls=vi[1]===0n?"":crn<LIQ?"bad":crn<FLOOR?"warn":crn<200?"ok":"ok";
+  $("#cr").className="ratio "+cls;
+  $("#crlabel").textContent=vi[1]===0n?"no debt — collateral is free to withdraw":"collateral ratio";
+  const pct=Math.max(2,Math.min(100,(crn-100)/(320-100)*100));
+  const f=$("#barfill");
+  f.style.width=(vi[1]===0n?100:pct)+"%";
+  f.style.background=vi[1]===0n?"var(--line-2)":crn<LIQ?"var(--bad)":crn<FLOOR?"var(--warn)":"var(--ok)";
 
-  $("#sp-mine").textContent = fTHLR(spMine);
-  $("#sp-gain").textContent = fPLS(spGain);
-  for(const id of ["#sp-in","#sp-out","#sp-claim"]) $(id).disabled = !signer;
-  $("#sp-claim").disabled = !signer || spGain===0n;
+  const hb=$("#health"), fb=$("#fixbox");
+  if(vi[1]===0n){ hb.hidden=true; fb.hidden=true; }
+  else if(crn<Number(LIQ)){
+   hb.hidden=false; hb.className="msg err";
+   hb.innerHTML="<b>Liquidatable now.</b> Anyone may close this vault and take the collateral at a discount. Act immediately.";
+   fb.hidden=false;
+  } else if(crn<Number(FLOOR)){
+   hb.hidden=false; hb.className="msg warn";
+   hb.innerHTML=`<b>Below the 150% floor.</b> You cannot borrow more or withdraw collateral until this is fixed. PLS must fall ${(100-Number(LIQ)/crn*100).toFixed(1)}% further before you are liquidated.`;
+   fb.hidden=false;
+  } else {
+   hb.hidden=false; hb.className="msg "+(crn<200?"warn":"ok");
+   hb.innerHTML=crn<200
+    ? `<b>Healthy, with little room.</b> PLS can fall ${(100-Number(LIQ)/crn*100).toFixed(1)}% before you are liquidated. Adding collateral widens that.`
+    : `<b>Healthy.</b> PLS can fall ${(100-Number(LIQ)/crn*100).toFixed(1)}% before you are liquidated.`;
+   fb.hidden=true;
+  }
+  $("#fix-dep").textContent=fPLS(S.depToHealth);
+  $("#fix-rep").textContent=fTHLR(rth);
+
+  $("#col").textContent=fPLS(vi[0]);
+  $("#colusd").textContent=fUSD(usdOf(vi[0],S.price||0n),2);
+  $("#debt").textContent=fTHLR(vi[1]);
+  const lp=liqPxOf(vi[0],vi[1]);
+  $("#liqpx").textContent=lp?fUSD(lp,9):"—";
+  $("#maxmint").textContent=fTHLR(mm);
+  $("#freecol").textContent=fPLS(S.free);
+ }
+ $("#sp-mine").textContent=fTHLR(spMine);
+ $("#sp-gain").textContent=fPLS(spGain);
+ $("#sp-in").disabled=!signer; $("#sp-out").disabled=!signer||spMine===0n;
+ $("#sp-claim").disabled=!signer||spGain===0n;
 }
 
-/* ── preview: states the exact consequence before you sign ─────────── */
-function renderPreview(){
-  const box=$("#preview");
-  // The math works with no wallet connected: an unconnected visitor is just
-  // a vault with no collateral and no debt, and seeing the numbers before
-  // connecting is the whole point.
-  const price=S.price||0n;
-  let col=S.col||0n, debt=S.debt||0n, give="", get="";
-
-  if(tab==="close"){
-    if(!me||!S.debt||S.debt===0n){ box.hidden=true; return; }
-    box.hidden=false;
-    box.innerHTML =
-      `<div class="big"><span class="k">You burn</span><span class="v">${fTHLR(S.debt)}</span></div>`+
-      `<div class="big"><span class="k">You receive</span><span class="v">${fPLS(S.col)}</span></div>`+
-      `<div class="row"><span class="k">THLR balance</span><span class="num">${fTHLR(S.bal)}</span></div>`+
-      (S.bal<S.debt?`<div class="row"><span class="k" style="color:var(--bad)">Short by</span><span class="num" style="color:var(--bad)">${fTHLR(S.debt-S.bal)}</span></div>`:"");
-    return;
+/* ── the borrow calculator: either box drives the other ─────────────── */
+function recalc(from){
+ if(lock) return; lock=true;
+ const px=S.price||0n;
+ const T=$("#i-thlr"), P=$("#i-pls");
+ if(px>0n){
+  if(from==="pls"){
+   const pls=toWei(P.value);
+   T.value = (pls&&pls>0n) ? quant(thlrFrom(pls,ratio,px),6,false) : "";
+  }else{
+   const thlr=toWei(T.value);
+   P.value = (thlr&&thlr>0n) ? quant(plsNeeded(thlr,ratio,px),4,true) : "";
   }
-
-  const v = toWei($("#i-"+tab)?.value);
-  if(v===null||v===0n){box.hidden=true;return;}
-
-  if(tab==="open"){
-    // depositAndMintPLS targets AUTO_MINT_RATIO = 155%.
-    if(price===0n){box.hidden=true;return;}
-    const usd = (v*price)/U;            // collateral value, 1e18 USD
-    const mintAmt = (usd*100n)/155n;    // exactly what the contract computes
-    col+=v; debt+=mintAmt;
-    give = fPLS(v); get = fTHLR(mintAmt);
-    if(mintAmt===0n){
-      box.hidden=false;
-      box.innerHTML=`<div class="msg err" style="margin:0">Too small to mint anything. Deposit more PLS.</div>`;
-      return;
-    }
-  }
-  else if(tab==="deposit"){ col+=v; give=fPLS(v); get="\u2014"; }
-  else if(tab==="borrow"){  debt+=v; give="\u2014"; get=fTHLR(v); }
-  else if(tab==="repay"){   debt = debt>v?debt-v:0n; give=fTHLR(v); get="\u2014"; }
-  else if(tab==="withdraw"){ if(v>col){box.hidden=true;return;} col-=v; give="\u2014"; get=fPLS(v); }
-
-  const after = (price>0n && debt>0n) ? (col*price*100n)/(U*debt) : null;
-  const liq   = (col>0n && debt>0n) ? debt*110n*U/(col*100n) : null;
-  const rows = [];
-  if(give!=="\u2014") rows.push(`<div class="big"><span class="k">You deposit</span><span class="v">${give}</span></div>`);
-  if(get!=="\u2014")  rows.push(`<div class="big"><span class="k">You receive</span><span class="v">${get}</span></div>`);
-  rows.push(`<div class="row"><span class="k">Collateral after</span><span class="num">${fPLS(col)}</span></div>`);
-  rows.push(`<div class="row"><span class="k">Debt after</span><span class="num">${fTHLR(debt)}</span></div>`);
-  rows.push(`<div class="row"><span class="k">Ratio after</span><span class="num">${after===null?"\u221E":after+"%"}</span></div>`);
-  if(liq) rows.push(`<div class="row"><span class="k">Liquidation price after</span><span class="num">${fUSD(liq)}</span></div>`);
-
-  // Warn about the gates the contract will actually enforce.
-  if(debt>0n && debt<5n*U)
-    rows.push(`<div class="msg err" style="margin:8px 0 0">Below the 5 THLR minimum debt. This would revert.</div>`);
-  else if(after!==null && after<150n && (tab==="open"||tab==="borrow"||tab==="withdraw"))
-    rows.push(`<div class="msg err" style="margin:8px 0 0">Ratio after is ${after}%, under the 150% floor. This would revert.</div>`);
-  if(tab==="open"||tab==="deposit"){
-    const need = v + GAS_RESERVE/4n;
-    if(S.native!==undefined && need>S.native)
-      rows.push(`<div class="msg err" style="margin:8px 0 0">More than your wallet holds, once gas is allowed for.</div>`);
-  }
-  box.hidden=false; box.innerHTML = rows.join("");
+ }
+ lock=false;
 }
 
-/* ── write ─────────────────────────────────────────────────────────── */
-/**
- * Simulate, then send. Takes the contract and a method NAME, not a bound
- * function: Function.prototype.bind returns a plain function and drops the
- * staticCall/send properties ethers attaches to contract methods, which made
- * every write path throw "fn.staticCall is not a function".
- */
-async function send(label, contract, method, args=[], value){
-  let fn;
-  try{ fn = contract.getFunction(method); }
-  catch(e){ note("err","Internal error: no method "+esc(method)+" on that contract."); return; }
-  const call = value!==undefined ? [...args,{value}] : [...args];
-  note("info","Simulating …");
-  try{
-    await fn.staticCall(...call);
-  }catch(e){ note("err","<b>Would revert.</b> "+esc(reason(e))+" — nothing was sent."); return; }
-  note("info","Confirm in your wallet …");
-  try{
-    const tx = await fn.send(...call);
-    note("info",`Submitted. <code>${tx.hash}</code>`);
-    const r = await tx.wait();
-    note("ok",`${esc(label)} confirmed in block ${r.blockNumber}. <code>${tx.hash}</code>`);
-    await refresh();
-  }catch(e){ note("err",esc(reason(e))); }
+/* ── preview ────────────────────────────────────────────────────────── */
+function render(){
+ const box=$("#preview"), px=S.price||0n;
+ let col=S.col||0n, debt=S.debt||0n, rows=[], warn=[];
+ const have=me!==null;
+
+ if(tab==="close"){
+  if(!have||debt===0n){box.hidden=true;return;}
+  rows.push(`<div class="big"><span class="k">You burn</span><span class="v">${fTHLR(debt)}</span></div>`);
+  rows.push(`<div class="big"><span class="k">You get back</span><span class="v">${fPLS(col)}</span></div>`);
+  rows.push(`<div class="row"><span class="k">Your THLR balance</span><span class="num">${fTHLR(S.bal)}</span></div>`);
+  if(S.bal<debt) warn.push(["err",`You are short ${fTHLR(debt-S.bal)}. Buy or borrow more THLR, or repay part of the debt first.`]);
+  box.hidden=false; box.innerHTML=rows.join("")+warn.map(w=>`<div class="msg ${w[0]}" style="margin:8px 0 0">${w[1]}</div>`).join("");
+  return;
+ }
+
+ let v=null, newCol=col, newDebt=debt;
+ if(tab==="borrow"){
+  const thlr=toWei($("#i-thlr").value), pls=toWei($("#i-pls").value);
+  if(!thlr||thlr===0n||!pls||pls===0n){box.hidden=true;return;}
+  newCol=col+pls; newDebt=debt+thlr; v=pls;
+  rows.push(`<div class="big"><span class="k">You lock</span><span class="v">${fPLS(pls)}</span></div>`);
+  rows.push(`<div class="big"><span class="k">You receive</span><span class="v">${fTHLR(thlr)}</span></div>`);
+  if(newDebt<MIN_DEBT) warn.push(["err",`Minimum debt is 5 THLR. Borrow at least ${fTHLR(MIN_DEBT-debt)}.`]);
+  if(S.maxMint!==undefined&&debt===0n&&S.ceiling!==undefined&&S.totalDebt!==undefined&&S.totalDebt+thlr>S.ceiling)
+   warn.push(["err","That exceeds the system borrowing limit."]);
+  if(have&&S.native!==undefined&&pls>S.maxPls) warn.push(["err","More PLS than your wallet holds, once gas is allowed for."]);
+  if(!S.safe) warn.push(["warn","Borrowing is paused — the price is stale. Poke the oracle first."]);
+ }
+ else if(tab==="deposit"){ const a=toWei($("#i-deposit").value); if(!a||a===0n){box.hidden=true;return;}
+  newCol=col+a; v=a;
+  rows.push(`<div class="big"><span class="k">You lock</span><span class="v">${fPLS(a)}</span></div>`);
+  if(have&&a>S.maxPls) warn.push(["err","More PLS than your wallet holds, once gas is allowed for."]);
+  if(px>0n&&debt>0n) rows.push(`<div class="row"><span class="k">Extra borrowing room</span><span class="num">${fTHLR(thlrFrom(a,FLOOR,px))}</span></div>`);
+ }
+ else if(tab==="repay"){ const a=toWei($("#i-repay").value); if(!a||a===0n){box.hidden=true;return;}
+  const pay=a>debt?debt:a; newDebt=debt-pay;
+  rows.push(`<div class="big"><span class="k">You burn</span><span class="v">${fTHLR(pay)}</span></div>`);
+  if(have&&pay>S.bal) warn.push(["err",`You only hold ${fTHLR(S.bal)}.`]);
+  if(newDebt>0n&&newDebt<MIN_DEBT) warn.push(["err","That would leave under the 5 THLR minimum. Repay less, or repay it all."]);
+  if(newDebt===0n) warn.push(["info","This clears the debt. Your collateral stays locked — use Close to take it back as well."]);
+ }
+ else if(tab==="withdraw"){ const a=toWei($("#i-withdraw").value); if(!a||a===0n){box.hidden=true;return;}
+  if(a>col){ warn.push(["err","More than you have deposited."]); }
+  newCol=col>a?col-a:0n;
+  rows.push(`<div class="big"><span class="k">You get back</span><span class="v">${fPLS(a)}</span></div>`);
+  if(S.free!==undefined&&a>S.free) warn.push(["err",`Only ${fPLS(S.free)} can be withdrawn while keeping a 150% ratio.`]);
+ }
+
+ const r=ratioOf(newCol,newDebt,px), lp=liqPxOf(newCol,newDebt);
+ rows.push(`<div class="row"><span class="k">Collateral after</span><span class="num">${fPLS(newCol)}</span></div>`);
+ rows.push(`<div class="row"><span class="k">Debt after</span><span class="num">${fTHLR(newDebt)}</span></div>`);
+ rows.push(`<div class="row"><span class="k">Ratio after</span><span class="num">${r===null?"∞":fPct(r)}</span></div>`);
+ if(lp){
+  rows.push(`<div class="row"><span class="k">Liquidated if PLS falls to</span><span class="num">${fUSD(lp,9)}</span></div>`);
+  if(px>0n&&lp<px) rows.push(`<div class="row"><span class="k">Room before that</span><span class="num">−${(100-Number(lp*10000n/px)/100).toFixed(1)}%</span></div>`);
+ }
+ if(r!==null&&r<FLOOR&&(tab==="borrow"||tab==="withdraw"))
+  warn.push(["err",`Ratio after would be ${fPct(r)}, under the 150% floor. This would be rejected.`]);
+ box.hidden=false;
+ box.innerHTML=rows.join("")+warn.map(w=>`<div class="msg ${w[0]}" style="margin:8px 0 0">${w[1]}</div>`).join("");
 }
-const vaultW = ()=>C(A.vault,ABI.vault,signer);
-const thlrW  = ()=>C(A.thlr,ABI.thlr,signer);
+
+/* ── write ──────────────────────────────────────────────────────────── */
+async function send(label,contract,method,args=[],value){
+ let fn;
+ try{ fn=contract.getFunction(method); }
+ catch{ note("err","Internal error: no method "+esc(method)+"."); return false; }
+ const call=value!==undefined?[...args,{value}]:[...args];
+ note("info","Checking it would succeed …");
+ try{ await fn.staticCall(...call); }
+ catch(e){ note("err","<b>This would fail.</b> "+esc(reason(e))+" Nothing was sent."); return false; }
+ note("info","Confirm in your wallet …");
+ try{
+  const tx=await fn.send(...call);
+  note("info",`Sent. Waiting for the block … <code>${tx.hash}</code>`);
+  const r=await tx.wait();
+  note("ok",`${esc(label)} done, block ${r.blockNumber}. <code>${tx.hash}</code>`);
+  await refresh(); return true;
+ }catch(e){ note("err",esc(reason(e))); return false; }
+}
+const vaultW=()=>C(A.vault,ABI.vault,signer);
+const thlrW =()=>C(A.thlr ,ABI.thlr ,signer);
 
 async function ensureAllowance(amount){
-  const t = thlrW();
-  const cur = await t.allowance(me,A.vault);
-  if(cur>=amount) return true;
-  note("info","Approving THLR … this is an allowance, not a payment.");
-  try{ const tx = await t.approve(A.vault,amount); await tx.wait(); return true; }
-  catch(e){ note("err",esc(reason(e))); return false; }
+ const t=thlrW();
+ const cur=await t.allowance(me,A.vault);
+ if(cur>=amount) return true;
+ note("info","Approving THLR — this is permission to spend, not a payment.");
+ try{ const tx=await t.approve(A.vault,amount); await tx.wait(); return true; }
+ catch(e){ note("err",esc(reason(e))); return false; }
 }
 
 async function act(){
-  if(!signer) return connect();
-  const raw = $("#i-"+tab)?.value, v = toWei(raw);
-  const V = vaultW();
-  if(tab==="close"){
-    if(!S.debt||S.debt===0n) return note("err","No debt to close.");
-    // Disclosed buffer: interest accrues between approval and execution.
-    const buf = S.debt/1000n + 1000000000000n;
-    if(!await ensureAllowance(S.debt+buf)) return;
-    return send("Close", V, "closeVault");
-  }
-  if(v===null) return note("err","Enter a valid amount.");
-  if(v===0n)   return note("err","Amount must be above zero.");
-  if(tab==="open")     return send("Borrow",  V, "depositAndMintPLS", [Z,Z], v);
-  if(tab==="deposit")  return send("Deposit", V, "depositPLS", [Z,Z], v);
-  if(tab==="borrow")   return send("Borrow",  V, "mint", [v,Z,Z]);
-  if(tab==="withdraw") return send("Withdraw",V, "withdrawPLS", [v,Z,Z]);
-  if(tab==="repay"){
-    if(!await ensureAllowance(v)) return;
-    return send("Repay", V, "repay", [v,Z,Z]);
-  }
+ if(!signer) return connect();
+ const V=vaultW();
+
+ if(tab==="close"){
+  if(!S.debt||S.debt===0n) return note("err","There is no debt to close.");
+  // Interest accrues between approval and execution, so the allowance carries
+  // a small buffer. repay/close only ever burn the real debt.
+  const buf=S.debt/1000n+1000000000000n;
+  if(!await ensureAllowance(S.debt+buf)) return;
+  return send("Close",V,"closeVault");
+ }
+
+ if(tab==="borrow"){
+  const thlr=toWei($("#i-thlr").value), pls=toWei($("#i-pls").value);
+  if(!thlr||thlr===0n||!pls||pls===0n) return note("err","Enter how much you want to borrow.");
+  if((S.debt||0n)+thlr<MIN_DEBT) return note("err","Minimum debt is 5 THLR.");
+  // At exactly AUTO_MINT_RATIO the contract does both in one transaction.
+  const want=ratioOf(pls,thlr,S.price||0n);
+  if(want!==null&&want===AUTO) return send("Borrow",V,"depositAndMintPLS",[Z,Z],pls);
+  note("info","This takes two confirmations: lock the PLS, then borrow against it.");
+  if(!await send("Deposit",V,"depositPLS",[Z,Z],pls)) return;
+  return send("Borrow",V,"mint",[thlr,Z,Z]);
+ }
+
+ const v=toWei($("#i-"+tab)?.value);
+ if(v===null) return note("err","Enter a valid amount.");
+ if(v===0n)   return note("err","Enter an amount above zero.");
+ if(tab==="deposit")  return send("Deposit",V,"depositPLS",[Z,Z],v);
+ if(tab==="withdraw") return send("Withdraw",V,"withdrawPLS",[v,Z,Z]);
+ if(tab==="repay"){
+  // repay() caps at the real debt, so sending a touch more absorbs interest
+  // accrued between reading and mining without ever overpaying.
+  const full=S.debt&&v>=S.debt;
+  const amt=full?S.debt+S.debt/1000n+1000000000000n:v;
+  if(!await ensureAllowance(amt)) return;
+  return send("Repay",V,"repay",[amt,Z,Z]);
+ }
 }
 
-/* ── wallet ────────────────────────────────────────────────────────── */
+/* ── wallet ─────────────────────────────────────────────────────────── */
 async function connect(){
-  const eth = window.ethereum;
-  if(!eth) return note("err","No browser wallet found. Thaler needs an injected wallet such as Rabby or MetaMask.");
-  try{
-    await eth.request({method:"eth_requestAccounts"});
-    let cid = BigInt(await eth.request({method:"eth_chainId"}));
-    if(cid!==CHAIN){
-      note("info","Switching to PulseChain …");
-      try{ await eth.request({method:"wallet_switchEthereumChain",params:[{chainId:CHAIN_HEX}]}); }
-      catch(e){
-        if(e?.code===4902){
-          await eth.request({method:"wallet_addEthereumChain",params:[{
-            chainId:CHAIN_HEX,chainName:"PulseChain",nativeCurrency:{name:"Pulse",symbol:"PLS",decimals:18},
-            rpcUrls:[RPC],blockExplorerUrls:["https://scan.pulsechain.com"]}]});
-        } else throw e;
-      }
-      cid = BigInt(await eth.request({method:"eth_chainId"}));
-    }
-    if(cid!==CHAIN) return note("err","Wrong network. Thaler is on PulseChain (369).");
-    const bp = new E.BrowserProvider(eth);
-    signer = await bp.getSigner(); me = await signer.getAddress();
-    $("#connect").textContent = me.slice(0,6)+"…"+me.slice(-4);
-    $("#netdot").className="dot live"; $("#nettxt").textContent="PulseChain";
-    $("#go").disabled=false; $("#go").textContent=LABEL[tab];
-    note("");
-    await refresh();
-  }catch(e){ note("err",esc(reason(e))); }
+ const eth=window.ethereum;
+ if(!eth) return note("err","No browser wallet found. You need one, such as Rabby or MetaMask.");
+ try{
+  await eth.request({method:"eth_requestAccounts"});
+  let cid=BigInt(await eth.request({method:"eth_chainId"}));
+  if(cid!==CHAIN){
+   note("info","Switching your wallet to PulseChain …");
+   try{ await eth.request({method:"wallet_switchEthereumChain",params:[{chainId:CHAIN_HEX}]}); }
+   catch(e){
+    if(e?.code===4902){ await eth.request({method:"wallet_addEthereumChain",params:[{
+      chainId:CHAIN_HEX,chainName:"PulseChain",nativeCurrency:{name:"Pulse",symbol:"PLS",decimals:18},
+      rpcUrls:[RPC],blockExplorerUrls:["https://scan.pulsechain.com"]}]}); }
+    else throw e;
+   }
+   cid=BigInt(await eth.request({method:"eth_chainId"}));
+  }
+  if(cid!==CHAIN) return note("err","Wrong network. Thaler is on PulseChain (369).");
+  const bp=new E.BrowserProvider(eth);
+  signer=await bp.getSigner(); me=await signer.getAddress();
+  $("#connect").textContent=me.slice(0,6)+"…"+me.slice(-4);
+  $("#netdot").className="dot live"; $("#nettxt").textContent="PulseChain";
+  $("#go").disabled=false; $("#go").textContent=LABEL[tab];
+  note(""); await refresh();
+ }catch(e){ note("err",esc(reason(e))); }
 }
 
-/* ── wiring ────────────────────────────────────────────────────────── */
-$("#connect").onclick = connect;
-$("#go").onclick = act;
-$("#poke").onclick = ()=>{ const o=C(A.oracle,ABI.oracle,signer); send("Poke",o,"poke"); };
-$("#sp-in").onclick = async()=>{ const v=toWei($("#i-sp").value); if(!v) return note("err","Enter an amount.");
-  if(!await ensureAllowance(v)) return; const V=vaultW(); send("Pool deposit",V,"provideToStabilityPool",[v]); };
-$("#sp-out").onclick = ()=>{ const v=toWei($("#i-sp").value); if(!v) return note("err","Enter an amount.");
-  const V=vaultW(); send("Pool withdrawal",V,"withdrawFromStabilityPool",[v]); };
-$("#sp-claim").onclick = ()=>{ const V=vaultW(); send("Claim",V,"claimCollateralGain"); };
+/* ── wiring ─────────────────────────────────────────────────────────── */
+$("#connect").onclick=connect;
+$("#go").onclick=act;
+$("#poke").onclick=()=>send("Poke",C(A.oracle,ABI.oracle,signer),"poke");
+$("#sp-in").onclick=async()=>{ const v=toWei($("#i-sp").value);
+ if(!v||v===0n) return note("err","Enter an amount.");
+ if(S.bal!==undefined&&v>S.bal) return note("err",`You only hold ${fTHLR(S.bal)}.`);
+ if(!await ensureAllowance(v)) return;
+ send("Pool deposit",vaultW(),"provideToStabilityPool",[v]); };
+$("#sp-out").onclick=()=>{ const v=toWei($("#i-sp").value);
+ if(!v||v===0n) return note("err","Enter an amount.");
+ if(S.spMine!==undefined&&v>S.spMine) return note("err",`You only have ${fTHLR(S.spMine)} in the pool.`);
+ send("Pool withdrawal",vaultW(),"withdrawFromStabilityPool",[v]); };
+$("#sp-claim").onclick=()=>send("Claim",vaultW(),"claimCollateralGain");
 
 document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>{
-  tab=b.dataset.t;
-  document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute("aria-selected",String(x===b)));
-  document.querySelectorAll('[data-p]').forEach(p=>p.hidden = p.dataset.p!==tab);
-  $("#go").textContent = LABEL[tab];
-  note(""); renderPreview();
+ tab=b.dataset.t;
+ document.querySelectorAll('[role=tab]').forEach(x=>x.setAttribute("aria-selected",String(x===b)));
+ document.querySelectorAll('[data-p]').forEach(p=>p.hidden=p.dataset.p!==tab);
+ $("#go").textContent=signer?LABEL[tab]:"Connect wallet";
+ note(""); render();
 });
-document.querySelectorAll("input[id^=i-]").forEach(i=>i.oninput=renderPreview);
-document.querySelectorAll("[data-max]").forEach(b=>b.onclick=()=>{
-  if(!me) return note("err","Connect a wallet first.");
-  const kind=b.dataset.max;
-  // "pls" is the wallet's native balance less a gas reserve, and it fills
-  // whichever PLS field is currently open.
-  const m={pls:S.maxPls,mint:S.maxMint,debt:S.debt,col:S.col,sp:S.bal}[kind];
-  const t={pls:"#i-"+tab,mint:"#i-borrow",debt:"#i-repay",col:"#i-withdraw",sp:"#i-sp"}[kind];
-  if(m===undefined||m===null||!$(t)) return;
-  if(m===0n) return note("err",kind==="pls"?"Not enough PLS to deposit after leaving gas.":"Nothing available.");
-  $(t).value=E.formatUnits(m,18); note(""); renderPreview();
+document.querySelectorAll("#safety button").forEach(b=>b.onclick=()=>{
+ ratio=BigInt(b.dataset.r);
+ document.querySelectorAll("#safety button").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
+ recalc("thlr"); render();
 });
-$("#addrs").textContent =
-  `THLR ${A.thlr} · Vault ${A.vault} · Oracle ${A.oracle} · Lens ${A.lens} · SortedVaults ${A.sorted}`;
+$("#i-thlr").oninput=()=>{recalc("thlr");render();};
+$("#i-pls").oninput =()=>{recalc("pls");render();};
+["#i-deposit","#i-repay","#i-withdraw","#i-sp"].forEach(s=>{const el=$(s); if(el) el.oninput=render;});
 
+document.querySelectorAll("[data-max]").forEach(b=>b.onclick=()=>{
+ if(!me) return note("err","Connect a wallet first.");
+ const k=b.dataset.max;
+ if(k==="affordable"){
+  // The largest borrow this wallet can collateralise at the chosen ratio.
+  const px=S.price||0n;
+  if(px===0n||S.maxPls===undefined||S.maxPls===0n) return note("err","Not enough PLS after leaving gas.");
+  lock=true; $("#i-pls").value=quant(S.maxPls,4,false);
+  $("#i-thlr").value=quant(thlrFrom(S.maxPls,ratio,px),6,false); lock=false;
+  note(""); return render();
+ }
+ const m={wallet:S.maxPls,debt:S.debt,free:S.free,spin:S.bal,spout:S.spMine}[k];
+ const t={wallet:"#i-deposit",debt:"#i-repay",free:"#i-withdraw",spin:"#i-sp",spout:"#i-sp"}[k];
+ if(m===undefined||m===null||!$(t)) return;
+ if(m===0n) return note("err",{wallet:"Not enough PLS after leaving gas.",debt:"No debt to repay.",
+   free:"Nothing can be withdrawn while keeping a 150% ratio.",spin:"You hold no THLR.",
+   spout:"You have nothing in the pool."}[k]||"Nothing available.");
+ $(t).value=quant(m,6,false); note(""); render();
+});
+
+$("#addrs").textContent=`THLR ${A.thlr} · Vault ${A.vault} · Oracle ${A.oracle} · Lens ${A.lens} · SortedVaults ${A.sorted}`;
 if(window.ethereum){
-  window.ethereum.on?.("accountsChanged",()=>location.reload());
-  window.ethereum.on?.("chainChanged",()=>location.reload());
+ window.ethereum.on?.("accountsChanged",()=>location.reload());
+ window.ethereum.on?.("chainChanged",()=>location.reload());
 }
 refresh();
 setInterval(refresh,30000);
 })();
+
 </script>
 </body>
 </html>

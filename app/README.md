@@ -77,3 +77,40 @@ All five are verified `exact_match` on Sourcify.
 - No liquidation or redemption interface. Both are permissionless and the Lens
   exposes `riskiestVaults` and `redemptionPlan` for them.
 - No surplus-claim button (`claimCollateralSurplus`).
+
+## The audit, and what it found
+
+Every calculation was tested against the contract's own predicate rather than
+against itself. `test-maths.cjs` evaluates `ThalerVault._isSafeAt` directly:
+
+```
+mulDiv(col * 100, price, PRECISION) >= debt * 150
+```
+
+**It found that every collateral requirement was truncating, and every one of
+them would have reverted.** "Withdraw the maximum" left the position at 149.99%
+against a 150% floor; "deposit this much to get healthy" landed just short of
+healthy. Five withdraw cases and four top-up cases, all rejected by the
+contract. The rule now is: **requirements round up, allowances round down**,
+and `ceilDiv` is used for every requirement.
+
+`test-methods.cjs` resolves and simulates all eleven write methods against the
+deployed contracts using the exact pattern the page uses,
+`contract.getFunction(name).staticCall(...)`. It exists because the first
+version verified writes with `cast` instead, and so missed that
+`Function.prototype.bind` strips the properties ethers attaches to contract
+methods -- which had broken every write path in the application.
+
+Run both with `node app/test-maths.cjs` and `node app/test-methods.cjs`
+(the latter needs `ethers` beside it).
+
+## Max buttons
+
+Each one means something different and each is derived, not guessed:
+
+| button | value | why |
+|---|---|---|
+| wallet max | native balance minus 20,000 PLS | a max deposit must still afford its own gas |
+| max safe withdraw | `col - ceil(debt * 150 / price)` | the most that still clears the floor |
+| all of it (repay) | the debt, sent with a buffer | `repay` caps at the real debt, so overshooting is safe and absorbs interest |
+| balance / deposited | THLR held / THLR in the pool | the Stability Pool field serves both buttons, so it needs both |
