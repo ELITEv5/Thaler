@@ -416,6 +416,27 @@ The window exists to be used, not waited out.
    test wallet, not the deploying key** — every one of these is permissionless,
    so using the deployer proves less than using an ordinary address, and risks
    reading a result as working when it only worked for you.
+
+   **Closing needs a SECOND THLR holder, and this is not optional.** A
+   borrower owes interest, and the THLR to pay it is minted to Stability Pool
+   depositors and the reserve — never to the borrower's own wallet.
+   `closeVault` realises interest first and then burns the debt from your
+   balance, so the final call is always short by exactly what it just
+   realised. Measured on a mainnet fork: sweeping the buffer, repeated pool
+   withdrawals, re-depositing to catch the buffer, and withdrawing plus
+   closing in a single block all failed, by 1.07e-06 THLR.
+
+   That is ordinary CDP economics — borrow 100, owe 101, buy the extra 1 —
+   and not a fault. It only bites because the first borrower is the only THLR
+   holder alive. **So open a second vault from another wallet, send a
+   fraction across, and close the first.** Confirmed on mainnet 2026-12-23:
+   vault one closed cleanly after receiving 0.1 THLR from vault two, with all
+   2,000,000 PLS of collateral returned.
+
+   The genuinely last borrower can never fully close. They can repay toward
+   `MIN_DEBT` and withdraw collateral down to 150%, but a residue stays
+   locked. That is inherent to an interest-bearing CDP and is worth saying
+   out loud rather than discovering.
 2. Exercise the Stability Pool: deposit, accrue, claim, withdraw. Same wallet.
 3. Poke the oracle across several step periods and watch the staircase move.
 4. Only then publish the addresses.
