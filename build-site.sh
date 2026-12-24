@@ -13,6 +13,7 @@ cp -R fonts             _site/fonts
 mkdir -p _site/brand/render
 cp brand/thaler-compact.svg              _site/brand/
 cp brand/render/thaler-compact.svg.png   _site/brand/render/
+cp brand/render/og-card.png              _site/brand/render/
 cp manifest.webmanifest  _site/
 cp -R icons             _site/icons
 cp app/index.html        _site/app/

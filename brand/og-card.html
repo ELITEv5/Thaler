@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Thaler social card</title>
+<!--
+  SOURCE FOR THE 1200x630 SOCIAL CARD. Not shipped to _site; it exists so the
+  card can be re-rendered when the positioning line changes, rather than
+  becoming an orphaned PNG nobody can edit.
+
+  Render: serve the repo root, open this at a 1200x630 viewport, screenshot.
+  Light, not dark, because the landing page says so in its own tokens: "a dark
+  coin struck on paper is the stronger expression". The card is the same
+  object as the page.
+-->
+<style>
+@font-face{font-family:'Instrument Serif';font-style:normal;font-weight:400;
+ src:url(../fonts/instrument-serif-regular-latin.woff2) format('woff2')}
+@font-face{font-family:'Instrument Serif';font-style:italic;font-weight:400;
+ src:url(../fonts/instrument-serif-italic-latin.woff2) format('woff2')}
+
+:root{
+  --ink:#0D1014; --silver:#D7DBE0; --bg:#EDEFF2;
+  --line:rgba(13,16,20,.11); --line-strong:rgba(13,16,20,.22);
+  --dim:#5B6472;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1200px;height:630px;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font-family:var(--sans);
+ position:relative;display:flex;flex-direction:column}
+
+/* The milled edge of a coin -- the same rule the site uses, top and bottom. */
+.reed{height:11px;flex:none;opacity:.75;
+ background-image:repeating-linear-gradient(90deg,var(--line-strong) 0 1px,transparent 1px 7px)}
+
+.body{flex:1;display:flex;align-items:center;gap:54px;padding:0 72px 34px;position:relative}
+
+/* The coin, struck on paper. */
+.mark{width:236px;height:236px;flex:none;filter:drop-shadow(0 14px 34px rgba(13,16,20,.22))}
+
+.copy{flex:1;min-width:0}
+h1{font-family:'Instrument Serif',Georgia,serif;font-weight:400;
+ font-size:80px;line-height:1.04;letter-spacing:-.02em}
+h1 em{font-style:italic}
+.lede{margin-top:20px;font-size:21px;line-height:1.45;color:var(--dim);max-width:600px}
+
+/* Facts, not adjectives: each one is checkable on chain. */
+.facts{margin-top:26px;display:flex;gap:10px;flex-wrap:wrap}
+.facts span{font-size:14.5px;line-height:1;padding:9px 13px;border:1px solid var(--line);
+ border-radius:999px;color:var(--ink);background:#fff;white-space:nowrap}
+
+/* Absolute, so it pins to the bottom edge without stealing height from the
+   block above -- which is what left a dead band under the copy. */
+.foot{position:absolute;left:0;right:0;bottom:11px;display:flex;align-items:baseline;
+ justify-content:space-between;padding:0 72px 26px;font-size:17px}
+.dom{font-family:'Instrument Serif',Georgia,serif;font-size:27px;letter-spacing:.01em}
+.tick{color:var(--dim);font-size:15px;letter-spacing:.14em;text-transform:uppercase}
+</style>
+</head>
+<body>
+<div class="reed"></div>
+
+<div class="body">
+  <svg class="mark" viewBox="0 0 200 200" aria-hidden="true">
+    <circle cx="100" cy="100" r="100" fill="#0D1014"/>
+    <g fill="#D7DBE0">
+      <circle cx="100" cy="100" r="94" fill="none" stroke="#D7DBE0" stroke-width="5"/>
+      <circle cx="100" cy="100" r="82.5" fill="none" stroke="#D7DBE0" stroke-width="7" stroke-dasharray="2 5.1995"/>
+      <polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/>
+      <rect x="84" y="80" width="12" height="68"/>
+      <rect x="104" y="80" width="12" height="68"/>
+    </g>
+  </svg>
+
+  <div class="copy">
+    <h1>A dollar you <em>mint yourself.</em></h1>
+    <p class="lede">Borrow dollars against the PLS you already own. No issuer,
+      no reserves to trust, no switch anybody can throw.</p>
+    <div class="facts">
+      <span>1% a year</span>
+      <span>$5 minimum</span>
+      <span>150% to open</span>
+      <span>No admin keys</span>
+    </div>
+  </div>
+</div>
+
+<div class="foot">
+  <span class="dom">thaler.cash</span>
+  <span class="tick">THLR &middot; PulseChain</span>
+</div>
+<div class="reed"></div>
+</body>
+</html>
