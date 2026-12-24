@@ -90,11 +90,27 @@ interface IUniswapV2Pair {
  *
  * Two consequences worth stating plainly rather than discovering later:
  *
- *   - MIN_VALID_POOLS is 3, and the achievable maximum today is 4, not 5. The
- *     two v2 slots sit below the depth floor and contribute nothing. They are
- *     not wasted: they are free options that start contributing automatically
- *     if depth ever arrives, with no deploy. But the margin above the minimum
- *     is one pool, not three.
+ *   - MIN_VALID_POOLS is 3, and the achievable maximum today is 4, not 5.
+ *     ONE v2 slot is below the depth floor, not two: PulseX v2 WPLS/USDC at
+ *     $9,932, as the table above says. PulseX v2 WPLS/DAI at $30,606 passes
+ *     and IS counted -- the four in the median are the three v1 pools plus
+ *     DAI v2.
+ *
+ *     An earlier revision of this comment said "the two v2 slots sit below the
+ *     depth floor and contribute nothing", which contradicts the table four
+ *     lines above it. The arithmetic it fed into was right; the reason given
+ *     was not, and the distinction changes which pool is which:
+ *
+ *       - USDC v2 is the cheap fix. It sits roughly $50 under the floor, so a
+ *         small top-up turns 4 into 5 and the margin above quorum from one
+ *         pool into two.
+ *       - DAI v2 is NOT a free option in reserve. It is load-bearing today at
+ *         about 3x the floor, and it is the thinnest thing holding the count
+ *         at 4. If it drains, the median drops to exactly MIN_VALID_POOLS with
+ *         no margin at all.
+ *
+ *     So the margin above the minimum is one pool, and the pool most likely to
+ *     remove it is one that the old wording described as contributing nothing.
  *
  *   - DAI, USDC and USDT here are all "... from Ethereum" bridge copies with no
  *     issuer and no redemption on this chain. They are not three independent
