@@ -509,7 +509,10 @@ footer b{color:var(--ink-dim);font-weight:500}
  <footer>
   <p><b>No pause, no blacklist, no upgrade path, no proxy.</b> Nobody can freeze this, seize a balance or take your collateral, including the person who wrote it. That is not the same as &ldquo;no keys at all&rdquo;: two bounded powers were kept back at deployment and have not expired yet, and <b>What can still be changed</b> above reads both of them live off the chain, with their dates. There is no support desk and no reversals. If your ratio falls below 110% anyone may liquidate you, and the protocol pays them to do it.</p>
   <p class="addr" id="addrs"></p>
- </footer>
+ <p style="margin-top:14px">Also on IPFS at
+ <a href="__IPFS_URL__/app/" target="_blank" rel="noopener" style="color:inherit">__IPFS_CID__</a>
+ &mdash; the same bytes, servable by anyone if this domain ever stops resolving.</p>
+</footer>
 </div>
 
 <!-- ethers v6.13.4, served FROM THIS DIRECTORY, not from a CDN. The file is
@@ -1658,7 +1661,17 @@ function watchWallet(eth){
  eth.on("chainChanged",()=>{ location.reload(); });
 }
 
-async function connect(silent){
+async function connect(silentArg){
+ // ONLY AN EXPLICIT `true` MEANS SILENT. This was `connect(silent)` wired
+ // straight to onclick, so a real click handed it the MouseEvent, which is
+ // truthy -- every click took the silent-reconnect path: no picker, no
+ // eth_requestAccounts, check eth_accounts, find nothing, return. The button
+ // did nothing at all and said nothing about it.
+ //
+ // The test called onclick() with no argument, so it never passed an event
+ // and never saw this. A handler must be exercised the way the browser
+ // calls it, not the way that happens to be convenient.
+ const silent = silentArg===true;
  const list=wallets();
  if(!list.length) return note("err","No browser wallet found. You need one, such as Rabby or MetaMask.");
  if(!chosen&&list.length>1&&!silent) return pickWallet(list);
@@ -1714,7 +1727,8 @@ async function connect(silent){
 }
 
 /* ── wiring ─────────────────────────────────────────────────────────── */
-$("#connect").onclick=connect;
+// Wrapped so the click event is never forwarded as an argument.
+$("#connect").onclick=()=>connect();
 $("#go").onclick=act;
 $("#poke").onclick=()=>send("Poke",C(A.oracle,ABI.oracle,signer),"poke");
 $("#sp-in").onclick=async()=>{ const v=toWei($("#i-sp").value);

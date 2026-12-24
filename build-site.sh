@@ -22,6 +22,19 @@ cp app/ethers.umd.min.js _site/app/
 cp -R app/fonts         _site/app/fonts
 cp _headers              _site/ 2>/dev/null || true
 
+# ── the IPFS link ────────────────────────────────────────────────────────
+# The CID lives in IPFS.md and is injected here, so no hash is ever
+# hand-typed into the HTML. Note the inherent lag: a page cannot contain
+# the CID of the pin that contains it, so this points at the PREVIOUS
+# pinned release -- which is the honest thing for it to point at anyway,
+# since that release is the one already published and verifiable.
+CID=$(grep -oE 'bafybei[a-z2-7]{52}' IPFS.md | head -1)
+if [ -z "$CID" ]; then echo "REFUSING: no CID found in IPFS.md" >&2; exit 1; fi
+GW="https://sunsystem-gateway.sun-systems.workers.dev/ipfs/$CID"
+for f in _site/index.html _site/app/index.html; do
+  /usr/bin/sed -i '' "s|__IPFS_URL__|$GW|g; s|__IPFS_CID__|$CID|g" "$f"
+done
+
 # Refuse to ship anything that is not meant to be public.
 if find _site -name '*.cjs' -o -name 'REVIEW*' -o -name '*.sol' -o -name '.env*' | grep -q .; then
   echo "REFUSING: non-public files staged:" >&2

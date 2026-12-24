@@ -383,6 +383,28 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
     b.replace(/<[^>]+>/g,"").slice(0,76));
  }
 
+ console.log("\nA REAL CLICK PASSES AN EVENT -- the handler must survive it");
+ // THE BUG THIS EXISTS FOR. connect(silent) was wired straight to onclick, so
+ // the browser handed it the MouseEvent as `silent`. Being truthy, every real
+ // click took the silent-reconnect path: no picker, no eth_requestAccounts,
+ // and a button that did nothing and said nothing. Every test here called
+ // onclick() with NO argument, so none of them ever saw it.
+ {
+  const fakeEvent={type:"click",isTrusted:true,preventDefault(){},stopPropagation(){}};
+  let asked=null;
+  const realRequest=ethereum.request;
+  ethereum.request=function(a){ if(!asked) asked=a.method; return realRequest(a); };
+  await $("#connect").onclick(fakeEvent);
+  await tick(); await tick();
+  ethereum.request=realRequest;
+  T("a click asks the wallet to connect, not just for existing accounts",
+    asked==="eth_requestAccounts", `first call was ${asked}`);
+  // A "is it connected now" assertion was here and passed WITH THE BUG
+  // PRESENT, because an earlier test had already connected and left the
+  // status pill saying PulseChain. It measured history, not this click.
+  // The method actually requested is the whole test.
+ }
+
  console.log("\nWHILE THE WALLET DECIDES -- the page must not look dead");
  // eth_requestAccounts does not settle until the person approves or dismisses
  // the wallet's own popup, and that popup often does not surface. Without a
