@@ -13,7 +13,11 @@ cp -R fonts             _site/fonts
 mkdir -p _site/brand/render
 cp brand/thaler-compact.svg              _site/brand/
 cp brand/render/thaler-compact.svg.png   _site/brand/render/
+cp manifest.webmanifest  _site/
+cp -R icons             _site/icons
 cp app/index.html        _site/app/
+cp app/manifest.webmanifest _site/app/
+cp -R app/icons         _site/app/icons
 cp app/ethers.umd.min.js _site/app/
 cp -R app/fonts         _site/app/fonts
 cp _headers              _site/ 2>/dev/null || true

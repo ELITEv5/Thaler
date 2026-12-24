@@ -3,8 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- The policy travels with the page. _headers only applies on Cloudflare;
+     on IPFS the same HTML is served by a gateway that knows nothing about
+     it, so without this the IPFS copy would have no CSP at all.
+     frame-ancestors is deliberately absent: it is ignored in a meta tag
+     and has to come from _headers, so clickjacking cover is Cloudflare-only. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; manifest-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rpc.pulsechain.com https://pulsechain-rpc.publicnode.com https://pulsechain.publicnode.com; base-uri 'none'; form-action 'none'">
+
 <title>Thaler — a dollar you mint yourself</title>
 <meta name="description" content="Thaler (THLR) is a dollar-denominated stablecoin you borrow into existence against PLS you already own, on PulseChain. No issuer, no pause switch, no blacklist.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#EDEFF2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Thaler">
 <link rel="icon" href="brand/thaler-compact.svg" type="image/svg+xml">
 <meta property="og:title" content="Thaler — a dollar you mint yourself">
 <meta property="og:description" content="Borrow dollars against your PLS. 1% a year, $5 minimum, no issuer and no pause switch.">
