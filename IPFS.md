@@ -5,8 +5,9 @@ back to the landing page resolves inside the same CID.
 
 | | |
 |---|---|
-| CID | `bafybeidakrofac3jpzudl5s7sdbxvxlcqipci4syj3q2mjjkwf3xz5erea` |
+| CID | `bafybeidvxrldvh7ewd5izoa6zkpngkwndlxtcv32gni6zmn3zpyruotaau` |
 | Pinned | 2026-12-24 |
+| Supersedes | `bafybeidakr…erea`, pinned before the wallet pending-state fix |
 | Name | `thaler-site` |
 | Contents | 24 files, 1.10 MB — landing at `/`, dapp at `/app/` |
 
