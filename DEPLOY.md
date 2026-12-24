@@ -468,12 +468,39 @@ costs users:
 
 | unsealed power | timelock | worst case |
 |---|---|---|
-| vault pointer (`proposeVault`) | 7 days, then a 7-day execution window | the token and oracle point at an attacker's vault. **Catastrophic** |
+| vault pointer (`proposeVault`) | 7 days, then a 7-day execution window | **Before the first mint: catastrophic** — the token and oracle point at an attacker's vault. **After the first mint: a degradation, not a kill.** See the correction below |
 | ceiling raise (`proposeDebtCeilingRaise`) | 7 days | more THLR creatable, bounded by `MAX_DEBT_CEILING` and still by the oracle's depth cap |
 
-So `seal()` on the token and oracle removes the only outcome that ends the
-protocol, and costs you nothing you would ever legitimately use once the vault
-is judged correct. Do it as soon as step 8 passes.
+**The row above said "Catastrophic" unconditionally, and that was written
+before the first mint.** It is not true of a deployment that has minted, and
+the distinction matters when deciding how fast to seal — so it is corrected
+here rather than quietly softened.
+
+Once `everMinted` latches true, the token's pointer is forbidden to move at all
+(`Thaler._allowsTimelockedRelink()` returns `false`), so **the catastrophic
+version of this requires an unminted deployment.** After the first mint only
+the oracle's pointer is still live, and repointing it does two things, neither
+fatal:
+
+- The real vault loses `getPriceWithTimestamp()`, which is `onlyVault`. But
+  `ThalerVault._safeMintPrice()` wraps that call in a `try/catch` and falls
+  back to `peekPriceView()`, which carries **no** `onlyVault` guard. The vault
+  keeps a working, moving price; it just stops advancing the staircase itself
+  and relies on permissionless `poke()`. Degraded, not bricked.
+- The attacker's vault is served prices and can do nothing with them. It cannot
+  mint THLR: `Thaler.mint` is `onlyVault` against the token's own pointer,
+  which is frozen.
+
+So after the first mint, `seal()` on the oracle buys a smaller thing than this
+section originally claimed. **Do it anyway** — it costs nothing you would ever
+legitimately use, it ends a power that a stolen key could still use to make a
+nuisance of itself, and it is two transactions. But do not let the word
+"catastrophic" rush the ceiling decision, which is a genuinely different trade.
+
+`seal()` on the token, meanwhile, is **legibility only** once minting has
+started. The pointer is already immovable. What the call changes is that a
+reader can establish it from one boolean (`sealedForever`) instead of reasoning
+through two overrides in two files. That is worth 58,813 gas.
 
 `sealDebtCeiling()` is the opposite trade, because **`lowerDebtCeiling` is
 immediate, deployer-only, and the only brake that exists** — there is no pause
@@ -506,6 +533,217 @@ These are operational, and none of them is solved by the contract:
   other paths, which are slower.
 - **Oracle margin.** Four qualifying pools against a minimum of three.
 - **Uncovered loss.** The policy races rather than allocates; see the README.
+
+## 10. Raising the ceiling, and sealing it
+
+This section is for a day long after launch. It is written in advance because
+four of its five transactions cannot be undone and one of them silently
+destroys the work of the three before it if the order is wrong.
+
+**Read sections 0 and 8 first.** This one assumes both.
+
+### 10.1 The trap, stated before anything else
+
+`sealDebtCeiling()` ends with `_clearPendingCeiling()`.
+
+**Sealing while a raise is pending deletes the raise, and you can never propose
+another one.** There is no recovery: `ceilingFrozen()` gates
+`proposeDebtCeilingRaise` too, so the ceiling is then frozen at the *old*
+number for ever. The raise must be fully executed and verified before the seal
+is signed. Do not batch them. Do not sign them in one sitting.
+
+### 10.2 The two decisions are not the same decision
+
+| | raise | seal |
+|---|---|---|
+| reversible? | yes, until the window shuts — `lowerDebtCeiling` is immediate | **no** |
+| deadline? | **yes, hard**: a proposal must fit a 7-day delay *and* a 7-day execution window before `ceilingWindowEnds`, so the last day to propose is 14 days before it | no — the window does it for you |
+| what it buys | the capacity the protocol can ever reach | an earlier, *enforceable* commitment instead of trusted restraint |
+| what it costs | nothing, while the window is open | `lowerDebtCeiling()` — **the only brake in `src/`.** There is no pause |
+
+The consequence is that **the raise is the urgent half and the seal is not.**
+Miss the propose deadline and the ceiling freezes at whatever it holds, sealed
+or not. Skip the seal and the window ends it anyway. So if only one of these
+gets done, it should be the raise.
+
+### 10.3 What to seal it at, and why the number is the whole decision
+
+`effectiveDebtCeiling()` is `min(debtCeiling, oracle.maxSafeDebt())`. Freezing
+`debtCeiling` therefore decides *which of the two governs capacity for ever*:
+
+- **Freeze at or below the depth cap** and capacity is permanently that
+  number. PulseX liquidity could grow tenfold and the protocol could never use
+  it. Every raise after that is a redeploy — a new token, split liquidity, and
+  a reset of every holder's trust.
+- **Freeze at `MAX_DEBT_CEILING`** and `effectiveDebtCeiling()` becomes
+  `oracle.maxSafeDebt()` for ever. Capacity then tracks measured pool depth,
+  permissionlessly, with nobody in the loop.
+
+**The second is the recommendation.** Three reasons, in order of weight:
+
+1. The debt ceiling is **not a risk bound** — section 2 says so already. The
+   depth cap *is* one: it tracks the stable liquidity that redemptions and
+   liquidations actually have to clear through. Freezing the non-risk bound
+   below the risk bound caps the protocol on the wrong axis.
+2. It is what the oracle was built for. `ThalerOracle.sol` describes capacity
+   rising with liquidity as needing "no redeploy, no governance, no action".
+   A ceiling frozen below the depth cap makes that sentence false.
+3. A sealed `MAX_DEBT_CEILING` is the only configuration in which *immutable*
+   does not also mean *permanently capped at a number somebody picked on a
+   Tuesday*.
+
+What bounds it even then: `MAX_DEBT_CEILING` is itself immutable and
+unreachable by a stolen key; the depth cap binds independently and
+continuously; and `vaultCap()` still holds any single borrower to a tenth of
+the depth cap, so raising the global ceiling does not let one vault take it
+all.
+
+### 10.4 Re-measure first. Do not trust the figures below
+
+These were read from mainnet on **2026-12-24** and are recorded so a later
+reading can be compared against something, not so it can be skipped.
+
+| | measured 2026-12-24 |
+|---|---|
+| `debtCeiling()` | 50,000 THLR |
+| `totalDebt()` | 30.0 THLR — 0.06% of the ceiling |
+| `oracle.maxSafeDebt()` | 4,419,581 THLR — binds at 88x the ceiling |
+| `effectiveDebtCeiling()` | 50,000 THLR |
+| `MAX_DEBT_CEILING()` | 100,000,000 THLR |
+| `vaultCap()` | 441,958 THLR |
+| `ceilingWindowEnds()` | 1829534565 — **2027-12-23 04:02:45 UTC** |
+| last day to `propose` | **2027-12-09 04:02:45 UTC** |
+| token + oracle `bootstrapEnds()` | 1805774565 — **2027-03-23 04:02:45 UTC** |
+| `ceilingSealed()` / `isSealed()` x2 | false / false / false |
+| `pendingCeiling()` | 0 |
+
+```sh
+R=https://rpc.pulsechain.com
+THALER=0x42120CaeAeB97FF51A43d9d94f907b2305D18985
+ORACLE=0x2d90F379CF56897E8CA2E4e67A4F5c872F03610a
+VAULT=0xdb6F36dA27483D9DC572c7B4904456b482ae200f
+
+for f in 'debtCeiling()(uint256)' 'MAX_DEBT_CEILING()(uint256)' \
+         'effectiveDebtCeiling()(uint256)' 'vaultCap()(uint256)' \
+         'totalDebt()(uint256)' 'ceilingSealed()(bool)' 'ceilingFrozen()(bool)' \
+         'pendingCeiling()(uint256)' 'pendingCeilingReadyAt()(uint256)' \
+         'ceilingWindowEnds()(uint256)'; do
+  printf '%-36s ' "$f"; cast call $VAULT "$f" --rpc-url $R; done
+cast call $ORACLE 'maxSafeDebt()(uint256)' --rpc-url $R
+cast call $ORACLE 'isSealed()(bool)'       --rpc-url $R
+cast call $THALER 'isSealed()(bool)'       --rpc-url $R
+cast call $THALER 'everMinted()(bool)'     --rpc-url $R
+```
+
+**`pendingCeiling()` must read 0 before step 1.** If it does not, something is
+queued — find out what, and cancel it by landing it or by calling
+`lowerDebtCeiling` (which clears it) before going further.
+
+### 10.5 The sequence
+
+Every step is a separate transaction, signed separately, verified before the
+next. Unlike the deployment in section 5 these do **not** share a nonce
+sequence, so the `--browser` stall documented in section 4 costs nothing here
+but a retry. A stalled seal is not a half-seal.
+
+Measured gas, simulated from the deployer with `cast estimate` on
+2026-12-24: 58,813 + 59,014 + 87,303 + ~45,000 + 62,958 = ~313,000 total. At
+the gas price that day that was about 214 PLS. Quote it in gas, not PLS.
+
+**Step 1 — seal the token pointer.** Legibility only; see section 8. Signed by
+the deployer.
+
+```sh
+cast send $THALER 'seal()' --rpc-url $R --ledger --sender 0x<deployer>
+cast call $THALER 'sealedForever()(bool)' --rpc-url $R   # true
+cast call $THALER 'vault()(address)'      --rpc-url $R   # == $VAULT, unchanged
+```
+
+**Step 2 — seal the oracle pointer.** The only genuinely live relink. Signed by
+the deployer.
+
+```sh
+cast send $ORACLE 'seal()' --rpc-url $R --ledger --sender 0x<deployer>
+cast call $ORACLE 'sealedForever()(bool)' --rpc-url $R   # true
+cast call $ORACLE 'vault()(address)'      --rpc-url $R   # == $VAULT, unchanged
+cast call $VAULT  'effectiveDebtCeiling()(uint256)' --rpc-url $R  # still reads
+```
+
+That last line is the one that matters: it proves the vault can still get a
+price out of a sealed oracle. If it reverts, **stop** — do not proceed to the
+ceiling, and do not seal anything else.
+
+**Step 3 — propose the raise.** Signed by the deployer. Confirm the number by
+reading it back, in wei, before the seven days start.
+
+```sh
+NEW=100000000000000000000000000   # 100,000,000e18 == MAX_DEBT_CEILING
+cast call $VAULT 'MAX_DEBT_CEILING()(uint256)' --rpc-url $R   # must equal $NEW
+cast send $VAULT 'proposeDebtCeilingRaise(uint256)' $NEW \
+  --rpc-url $R --ledger --sender 0x<deployer>
+cast call $VAULT 'pendingCeiling()(uint256)'      --rpc-url $R  # == $NEW
+cast call $VAULT 'pendingCeilingReadyAt()(uint256)' --rpc-url $R # now + 7 days
+```
+
+A proposal is rejected outright if a 7-day delay plus a 7-day execution window
+does not fit before `ceilingWindowEnds`. That is the deadline in 10.2. It
+reverts with `CeilingFrozen()` rather than queuing something that could never
+land, so a revert here is the contract refusing to waste your week, not a bug.
+
+**Step 4 — wait seven days, then execute.** Permissionless: the timelock was
+the protection and anyone may pay the gas. It must land inside the 7 days after
+ripening or the proposal goes stale and step 3 has to be repeated.
+
+```sh
+cast call $VAULT 'pendingCeilingReadyAt()(uint256)' --rpc-url $R
+# once block.timestamp is past that, and within 7 days of it:
+# any address may send this -- it is NOT deployer-gated:
+cast send $VAULT 'executeDebtCeilingRaise()' --rpc-url $R --ledger --sender 0x<sender>
+cast call $VAULT 'debtCeiling()(uint256)'           --rpc-url $R  # == $NEW
+cast call $VAULT 'pendingCeiling()(uint256)'        --rpc-url $R  # == 0
+cast call $VAULT 'effectiveDebtCeiling()(uint256)'  --rpc-url $R  # == maxSafeDebt
+```
+
+**`effectiveDebtCeiling()` must now equal `oracle.maxSafeDebt()`.** If it still
+reads the old ceiling, the raise did not land and step 5 would freeze the old
+number for ever.
+
+**Step 5 — seal the ceiling. Last, separate, and not the same day.** This is the
+irreversible surrender of `lowerDebtCeiling()`.
+
+```sh
+cast call $VAULT 'debtCeiling()(uint256)'   --rpc-url $R   # confirm, one last time
+cast call $VAULT 'pendingCeiling()(uint256)' --rpc-url $R  # must be 0
+cast send $VAULT 'sealDebtCeiling()' --rpc-url $R --ledger --sender 0x<deployer>
+cast call $VAULT 'ceilingSealed()(bool)' --rpc-url $R      # true
+cast call $VAULT 'ceilingFrozen()(bool)' --rpc-url $R      # true
+cast call $VAULT 'debtCeiling()(uint256)' --rpc-url $R     # == $NEW, for ever
+```
+
+### 10.6 Staging, if you are not certain
+
+Steps 1-4 can be done now and step 5 left indefinitely. That combination gets
+the capacity outcome locked in before the deadline while keeping the only brake
+that exists, and it costs users nothing measurable: after step 4 the remaining
+power is timelocked, capped by an immutable bound, bounded again by the depth
+cap, and dies on its own at `ceilingWindowEnds` regardless.
+
+The argument for doing step 5 anyway is the one in section 8 — until it
+happens, users are trusting the key's restraint rather than the code. That is a
+real difference and the only thing step 5 buys.
+
+### 10.7 Stop conditions
+
+Do not sign the next transaction if any of these is true:
+
+- `pendingCeiling()` is non-zero going into step 1, 2 or 5.
+- Step 2's `effectiveDebtCeiling()` check reverts.
+- `debtCeiling()` after step 4 is not the number proposed in step 3.
+- `MAX_DEBT_CEILING()` read on the day does not match `$NEW`.
+- Any address above does not match section 4's recorded addresses.
+- The deployer key has been exposed, or you cannot account for its last
+  transaction. A stolen key cannot raise past `MAX_DEBT_CEILING` and cannot
+  mint, but it can seal — and a seal you did not choose is permanent.
 
 ## Abort conditions
 
