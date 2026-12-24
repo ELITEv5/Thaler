@@ -5,9 +5,9 @@ back to the landing page resolves inside the same CID.
 
 | | |
 |---|---|
-| CID | `bafybeictzhxlfikjp5cf3har64hkm7p5h7tdchwpe5ozqofofvt7blejbi` |
+| CID | `bafybeiecogqtlijh4mhnwoxuehy4hst7i53zmnkeyh334v5mmaixk2zvzm` |
 | Pinned | 2026-12-24 |
-| Supersedes | `bafybeidvxrl…taau` (Connect-passes-an-event fix), and `bafybeidakr…erea` before it |
+| Supersedes | `bafybeictzhx…ejbi` (fall-percentage fix), and two before it |
 | Name | `thaler-site` |
 | Contents | 24 files, 1.10 MB — landing at `/`, dapp at `/app/` |
 
