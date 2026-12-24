@@ -16,7 +16,7 @@ const E={formatUnits:(v,d)=>{const s=(v<0n?-v:v).toString().padStart(d+1,"0");
   const r=(v<0n?"-":"")+s.slice(0,-d)+"."+s.slice(-d); return r.replace(/\.?0+$/,"")||"0";}};
 const scope={};
 new Function("E","S","exports",consts[0]+maths[0]+
-  "exports.f={ceilDiv,needFor,quant,usdOf,ratioOf,liqPxOf,plsNeeded,thlrFrom,freeCollateral,depositToHealth,MARGIN_BPS,U,FLOOR,LIQ};"
+  "exports.f={ceilDiv,needFor,quant,usdOf,ratioOf,liqPxOf,plsNeeded,thlrFrom,freeCollateral,depositToHealth,fallPct,MARGIN_BPS,U,FLOOR,LIQ};"
 )(E,{},scope);
 const f=scope.f, U=f.U, FLOOR=f.FLOOR, LIQ=f.LIQ;
 const PX=4994865772547n;
@@ -52,6 +52,27 @@ console.log("\nTOP-UP TO HEALTH -- reaches the floor and survives a block");
 for(const [c,d] of [[1000000n,5n],[1200000n,6n],[900000n,4n]]){
   const col=c*U, debt=d*U;
   T(`col ${c} debt ${d}`, isSafeAt(col+f.depositToHealth(col,debt,PX),debt,PX));
+}
+
+console.log("\nHOW FAR PLS MAY FALL -- floored, but not one point short");
+// 110/200*100 is 55.00000000000001 in binary floating point, so the old
+// `Math.floor(100 - LIQ/ratio*100)` returned 44 for a vault at exactly
+// 200%. The two prices printed beside it implied 45, and the health banner
+// -- which uses toFixed(1) on the same expression -- said 45.0. Found on
+// the first real vault opened through the live site, at exactly 200%.
+for(const [ratio,want,why] of [
+  [200,45,"exactly 200% -- the float-noise case"],
+  [300,63,"exactly 300%"],
+  [220,50,"exactly 220%"],
+  [199,44,"fractional, floors down as before"],
+  [180,38,"fractional, floors down as before"],
+  [110,0, "at the line itself"],
+]) T(`${ratio}% -> ${f.fallPct(ratio)}%  (${why})`, f.fallPct(ratio)===want, `want ${want}`);
+// It must never claim more room than the truth.
+for(let r=111;r<=400;r++){
+  const exact=100-100*110/r;
+  if(f.fallPct(r)>exact+1e-9){ T(`never overstates at ${r}%`, false, `${f.fallPct(r)} > ${exact}`); break; }
+  if(r===400) T("never overstates the margin, 111% through 400%", true, "290 ratios checked");
 }
 
 console.log("\nPENDING LOWER PRICE -- requirements must use the lower figure");

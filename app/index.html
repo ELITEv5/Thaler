@@ -761,6 +761,22 @@ function toWei(s){ s=String(s==null?"":s).trim();
   try{ const v=E.parseUnits(s||"0",18); return v<0n?null:v; }catch{ return null; } }
 
 /* ── core maths, all BigInt ─────────────────────────────────────────── */
+/* How far the price may fall before `ratio` reaches the liquidation line,
+   as a whole number of percent.
+
+   FLOORED SO IT NEVER OVERSTATES THE MARGIN, BUT THE FLOOR HAS TO BE FED A
+   CLEAN NUMBER. 110/200*100 is 55.00000000000001 in binary floating point,
+   so `100 - that` is 44.99999999999999 and Math.floor returned 44 for a
+   vault sitting at exactly 200% -- one point pessimistic, and visibly at
+   odds with the two prices printed beside it, which imply 45. Every round
+   ratio hit it. Rounding the noise away at 6 decimals first fixes the
+   boundary without touching genuinely fractional values: 199% still gives
+   44, 180% still gives 38. */
+function fallPct(ratio){
+  if(!ratio||ratio<=0) return 0;
+  return Math.floor(Number((100-Number(LIQ)/ratio*100).toFixed(6)));
+}
+
 /** Ceiling division. Truncation here is not cosmetic: collateral requirements
  *  rounded DOWN leave the position a wei under the floor, and the contract
  *  rejects it. Every requirement rounds up, every allowance rounds down. */
@@ -1043,8 +1059,8 @@ async function refreshMe(){
    // decoded and nothing is prefixed with a minus sign.
    vb.textContent=(lpx&&nowPx>0n)
     ? "PLS is "+fUSD(nowPx,9)+". This vault is liquidated if it falls to "
-      +fUSD(lpx,9)+" \u2014 a fall of "+Math.floor(100-Number(LIQ)/lrn*100)+"%."
-    : "PLS can fall "+Math.floor(100-Number(LIQ)/lrn*100)+"% before this vault can be liquidated.";
+      +fUSD(lpx,9)+" \u2014 a fall of "+fallPct(lrn)+"%."
+    : "PLS can fall "+fallPct(lrn)+"% before this vault can be liquidated.";
   }
 
   $("#fix-dep").textContent=fPLS(S.depToHealth);
@@ -1427,7 +1443,7 @@ function renderKeeper(){
   lpay.textContent="No action available."; lpay.className="vact";
   lsub.textContent=(r!==null&&r<1e9&&S.liqPrice)
    ? "PLS is "+fUSD(S.liqPrice,9)+". The riskiest vault becomes liquidatable once it falls "
-     +Math.floor(100-Number(LIQ)/r*100)+"%, to about "+fUSD(S.liqPrice*BigInt(Math.round(Number(LIQ)/r*1000))/1000n,9)+"."
+     +fallPct(r)+"%, to about "+fUSD(S.liqPrice*BigInt(Math.round(Number(LIQ)/r*1000))/1000n,9)+"."
    : "Every open vault is above the 110% threshold.";
  }
 
