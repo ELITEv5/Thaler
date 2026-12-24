@@ -65,6 +65,10 @@
   --hdr-bg:rgba(8,9,12,.88);
 }
 *{box-sizing:border-box;margin:0;padding:0}
+/* IN-APP WALLET BROWSERS. Rubber-band overscroll and pull-to-refresh make a
+   WebView page feel like it is sliding about, and a pull-to-refresh halfway
+   through typing an amount throws the amount away. */
+html{overscroll-behavior:none}
 body{background:var(--bg);color:var(--ink);font:400 15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,sans-serif;-webkit-font-smoothing:antialiased;padding-bottom:70px}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .wrap{max-width:1120px;margin:0 auto;padding:0 18px}
@@ -191,7 +195,7 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(
 .bar i{display:block;height:100%;border-radius:99px;transition:width .4s,background .3s}
 .bar u{position:absolute;top:-3px;width:1px;height:12px;background:var(--ink-faint);opacity:.6}
 .ticks{display:flex;justify-content:space-between;font:400 11px/1 var(--mono);color:var(--ink-faint)}
-.tabs{display:flex;gap:2px;background:var(--panel-2);padding:3px;border-radius:11px;margin-bottom:18px;overflow-x:auto;border:1px solid var(--line)}
+.tabs{display:flex;gap:2px;background:var(--panel-2);padding:3px;border-radius:11px;margin-bottom:18px;overflow-x:auto;overscroll-behavior-x:contain;border:1px solid var(--line)}
 .tabs button{flex:1;padding:10px 8px;border-radius:8px;font:500 13px/1 var(--sans);color:var(--ink-dim);white-space:nowrap}
 .tabs button[aria-selected=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(13,16,20,.10)}
 :root[data-theme="dark"] .tabs button[aria-selected=true]{box-shadow:0 1px 3px rgba(0,0,0,.4)}
@@ -255,7 +259,14 @@ a.wrow{text-decoration:none;color:inherit}
   .ratio{font-size:42px}
   .px b{font-size:19px}
   .tabs button{padding:9px 10px;font-size:12.5px}
-  .tabs{overflow-x:auto;-webkit-overflow-scrolling:touch}
+  /* Five tabs do not fit 390px, so this strip used to scroll sideways --
+     and a horizontal scroller inside a WebView chains its overscroll to the
+     page and to the browser's own back-swipe gesture. Wrapping removes the
+     sideways gesture altogether and shows all five at once. */
+  .tabs{flex-wrap:wrap;overflow-x:visible}
+  /* A 30% basis puts three on the first row and two on the second, which
+     reads better than 1 1 auto's lopsided four-then-one. */
+  .tabs button{flex:1 1 30%}
   .seg button{font-size:11.5px;padding:9px 2px}
   .seg button em{font-size:13px}
   .inp input{font-size:16px}          /* 16px stops iOS zooming on focus */
@@ -269,6 +280,13 @@ a.wrow{text-decoration:none;color:inherit}
    an app where a mis-tap spends money. Both the width query and the coarse
    pointer query are here: the first catches phones, the second catches
    tablets and touch laptops that are wider than 560px. */
+/* A sticky header that is BOTH translucent and blurred is recomposited on
+   every scroll frame. In the WKWebView and Android WebView that MetaMask and
+   Base App embed, it lags the content and the page appears to slide under
+   it. The blur is decoration; the header reads fine opaque. */
+@media(pointer:coarse){
+  header{background:var(--bg);backdrop-filter:none;-webkit-backdrop-filter:none}
+}
 @media(max-width:560px),(pointer:coarse){
   .btn,.tabs button,.seg button,.wrow,#connect,#poke{min-height:44px}
   .inp{min-height:48px}
@@ -1666,9 +1684,22 @@ if(typeof window.addEventListener==="function"){
  try{ window.dispatchEvent(new Event("eip6963:requestProvider")); }catch(e){}
 }
 let chosen=null;                    // the provider the person picked
+/* An in-app browser announces nothing, so the only name available is whatever
+   the provider admits to. ORDER MATTERS: Coinbase/Base sets isMetaMask true
+   as a compatibility shim, so testing isMetaMask first calls it MetaMask and
+   then blames MetaMask in the error message. */
+function injectedName(p){
+ if(!p) return "your wallet";
+ if(p.isCoinbaseWallet||p.isCoinbaseBrowser||p.isBase) return "Base App";
+ if(p.isRabby) return "Rabby";
+ if(p.isTrust||p.isTrustWallet) return "Trust Wallet";
+ if(p.isMetaMask) return "MetaMask";
+ return "your wallet";
+}
 function wallets(){
  const l=WALLETS.slice();
- if(!l.length&&window.ethereum) l.push({info:{uuid:"injected",name:"Browser wallet",icon:""},provider:window.ethereum});
+ if(!l.length&&window.ethereum)
+  l.push({info:{uuid:"injected",name:injectedName(window.ethereum),icon:""},provider:window.ethereum});
  return l;
 }
 /* Writes to the fixed banner, not to #msg half a screen away. */
@@ -1696,7 +1727,7 @@ function dapps(){
  const u=location.href.split("#")[0];
  return [
   {name:"MetaMask",        url:"https://metamask.app.link/dapp/"+u.replace(/^https?:\/\//,"")},
-  {name:"Coinbase Wallet", url:"https://go.cb-w.com/dapp?cb_url="+encodeURIComponent(u)},
+  {name:"Base App \u00b7 Coinbase Wallet", url:"https://go.cb-w.com/dapp?cb_url="+encodeURIComponent(u)},
   {name:"Trust Wallet",    url:"https://link.trustwallet.com/open_url?coin_id=60&url="+encodeURIComponent(u)},
   {name:"Rabby",           url:"https://rabby.io/open?url="+encodeURIComponent(u)}
  ];
@@ -1805,24 +1836,37 @@ async function connect(silentArg){
   let cid=BigInt(await eth.request({method:"eth_chainId"}));
   if(cid!==CHAIN){
    wnote("info","Switching your wallet to PulseChain …");
+   // TWO DIFFERENT FAILURES THAT LOOK ALIKE. Either PulseChain has simply not
+   // been added to this wallet yet -- which the page can fix by asking -- or
+   // the wallet takes no custom chain from a page at all, which it cannot.
+   // Telling someone to "try again" in the second case is a dead end, so they
+   // are separated and answered differently.
+   const msgOf=e=>String((e&&(e.shortMessage||e.message||e.data?.message))||"");
+   // Coinbase/Base answer -32004 or 4092 here; 4100 is "method not supported".
+   // The code wins. 4902 means "not added YET" however the text is worded,
+   // and sniffing the message first turned that into an unfixable error.
+   const refuses=e=>e&&e.code!==4902&&e.code!==4001&&(e.code===-32004||e.code===4100
+     ||e.code===4092||/unsupported chain|not supported|does not support/i.test(msgOf(e)));
    // 4902 is the standard "chain not added" code, but phone wallets do not all
-   // send it -- some wrap it in -32603, some only say so in the message. Add
-   // on any of those, and never on 4001, which is the person declining.
-   const unknownChain=e=>e&&e.code!==4001&&(e.code===4902||e.code===-32603
-     ||/unrecognized|not added|unknown chain|add.*chain|missing/i.test(
-        e.shortMessage||e.message||e.data?.message||""));
+   // send it -- some wrap it in -32603, some only say so in the message.
+   const absent=e=>e&&e.code!==4001&&(e.code===4902||e.code===-32603
+     ||/unrecognized|not added|unknown chain|add.*chain|missing/i.test(msgOf(e)));
+   const wname=picked.info.name;
+   // KEEP THIS UNDER 180 CHARACTERS. reason() truncates past that, and the
+   // first draft lost "use MetaMask or Rabby" -- the only actionable half.
+   const noCustomChains=()=>new Error(wname+" will not add PulseChain from a web page. Add chain 369 "
+     +"in its own network settings, or use MetaMask or Rabby, which do.");
    try{ await eth.request({method:"wallet_switchEthereumChain",params:[{chainId:CHAIN_HEX}]}); }
    catch(e){
-    if(!unknownChain(e)) throw e;
+    if(refuses(e)) throw noCustomChains();
+    if(!absent(e)) throw e;
     try{
      await eth.request({method:"wallet_addEthereumChain",params:[{
       chainId:CHAIN_HEX,chainName:"PulseChain",nativeCurrency:{name:"Pulse",symbol:"PLS",decimals:18},
       rpcUrls:RPCS,blockExplorerUrls:["https://scan.pulsechain.com"]}]});
     }catch(e2){
-     if(e2?.code===4001) throw e2;
-     // Some wallets refuse to add a chain from a page at all. Say what to do
-     // rather than surfacing their internal error.
-     throw new Error("This wallet would not add PulseChain by itself. Add PulseChain (chain 369) in the wallet's own network settings, then tap Connect again.");
+     if(e2?.code===4001) throw e2;          // the person declined; say so plainly
+     throw noCustomChains();
     }
    }
    cid=BigInt(await eth.request({method:"eth_chainId"}));

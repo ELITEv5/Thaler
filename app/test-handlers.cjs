@@ -1143,6 +1143,70 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
   }
  }
 
+ console.log("\nA WALLET THAT WILL NOT TAKE PULSECHAIN AT ALL");
+ // Reported: works in MetaMask, not in Base App. Two failures look alike --
+ // "PulseChain is not added yet", which the page can fix by asking, and "this
+ // wallet takes no custom chain from a page", which it cannot. Coinbase/Base
+ // answer the second with -32004 or 4092. Telling someone to try again there
+ // is a dead end, so the two must produce different sentences.
+ {
+  const run=async(provider)=>{
+   const win={ethers, ethereum:provider, location:{href:"https://www.thaler.cash/app/"},
+     addEventListener(){}, dispatchEvent(){ return true; }};
+   const c={window:win, document, console, setInterval:()=>0,
+     setTimeout:global.setTimeout, clearTimeout:global.clearTimeout,
+     Promise, BigInt, Number, String, Object, Array, Math, JSON,
+     RegExp, Error, parseFloat, parseInt, isFinite,
+     location:{href:"https://www.thaler.cash/app/",reload(){}},
+     navigator:{userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"},
+     matchMedia:()=>({matches:true})};
+   c.globalThis=c; vm.createContext(c); vm.runInContext(script, c);
+   await tick();
+   await $("#connect").onclick({type:"click"});
+   await tick();
+   return ($("#wmsg").innerHTML||"").replace(/<[^>]+>/g,"");
+  };
+  const base=(code)=>{ const seen=[]; return {seen,
+    isCoinbaseWallet:true, isMetaMask:true,       // Coinbase sets BOTH
+    on(){}, async request({method}){
+      seen.push(method);
+      if(method==="eth_requestAccounts") return [STATE.__me];
+      if(method==="eth_chainId") return "0x1";     // Ethereum, not PulseChain
+      if(method==="wallet_switchEthereumChain"){ const e=new Error("Unsupported chain"); e.code=code; throw e; }
+      if(method==="wallet_addEthereumChain"){ const e=new Error("Unsupported chain"); e.code=code; throw e; }
+      return null;
+    }}; };
+
+  const p1=base(-32004);
+  let m=await run(p1);
+  T("a wallet that refuses custom chains is named, not blamed on MetaMask",
+    /Base App/.test(m) && !/^MetaMask/.test(m), m.slice(0,58));
+  T("  and it is told it will not add PulseChain, not to try again",
+    /will not add PulseChain/.test(m) && !/tap Connect again/.test(m), m.slice(0,78));
+  T("  the person is given a route that does work",
+    /MetaMask or Rabby/.test(m), m.slice(-46));
+  T("  and the page does not waste a prompt asking it to add the chain",
+    !p1.seen.includes("wallet_addEthereumChain"), p1.seen.join(","));
+
+  // 4902 is the ordinary case: not added YET. Here the add must be attempted.
+  const p2=base(4902);
+  await run(p2);
+  T("but a merely-absent chain is still offered to the wallet to add",
+    p2.seen.includes("wallet_addEthereumChain"), p2.seen.join(","));
+
+  // Declining is the person's choice and must never be dressed up as a
+  // wallet limitation -- that would send them off to install MetaMask.
+  const p3={isCoinbaseWallet:true, on(){}, async request({method}){
+    if(method==="eth_requestAccounts") return [STATE.__me];
+    if(method==="eth_chainId") return "0x1";
+    if(method==="wallet_switchEthereumChain"){ const e=new Error("unrecognized chain"); e.code=4902; throw e; }
+    if(method==="wallet_addEthereumChain"){ const e=new Error("User rejected"); e.code=4001; throw e; }
+    return null; }};
+  m=await run(p3);
+  T("declining the add reads as declining, not as a broken wallet",
+    /Rejected in wallet/.test(m) && !/will not add/.test(m), m.slice(0,58));
+ }
+
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));
  process.exit(fail?1:0);
 })();
