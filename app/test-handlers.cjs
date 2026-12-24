@@ -1121,14 +1121,30 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
     sheet!==null, sheet?"sheet shown":"NOTHING HAPPENED -- the dead button");
   if(sheet){
    const h=sheet.innerHTML||"";
-   T("  it names MetaMask and Coinbase Wallet, the two reported",
-     /MetaMask/.test(h) && /Coinbase Wallet/.test(h));
+   T("  it names MetaMask and Base App, the two reported",
+     /MetaMask/.test(h) && /Base App/.test(h));
    T("  the MetaMask link carries this exact page",
      /metamask\.app\.link\/dapp\/www\.thaler\.cash\/app\//.test(h),
      (/metamask[^"]*/.exec(h)||["ABSENT"])[0].slice(0,58));
-   T("  the Coinbase link carries this exact page",
-     /go\.cb-w\.com\/dapp\?cb_url=https%3A%2F%2Fwww\.thaler\.cash%2Fapp%2F/.test(h),
-     (/go\.cb-w[^"]*/.exec(h)||["ABSENT"])[0].slice(0,58));
+   // Read out of RabbyHub/rabby-mobile, not guessed: the first draft shipped
+   // an invented rabby.io/open?url= that goes nowhere.
+   T("  the Rabby link is the one Rabby's own source parses",
+     /go\.rabby\.io\/mobile\/\?_cmd=open-dapp&(?:amp;)?dapp=https%3A%2F%2Fwww\.thaler\.cash%2Fapp%2F/.test(h),
+     (/rabby[^"]*/.exec(h)||["ABSENT"])[0].slice(0,62));
+   T("  and Trust's is the documented open_url route",
+     /link\.trustwallet\.com\/open_url\?coin_id=60&(?:amp;)?url=https%3A%2F%2Fwww\.thaler\.cash%2Fapp%2F/.test(h),
+     (/trustwallet[^"]*/.exec(h)||["ABSENT"])[0].slice(0,62));
+   // Base App has no PulseChain, confirmed on a device. Linking it would send
+   // someone into a wallet that cannot open a vault, so it is named with the
+   // reason and carries no href at all.
+   T("  Base App is named but is NOT a link to anywhere",
+     !/go\.cb-w\.com/.test(h) && /wdead/.test(h),
+     /go\.cb-w\.com/.test(h)?"STILL LINKED":"listed, unlinked");
+   T("  and the reason is given, not left as a dead row",
+     /does not support PulseChain/.test(h),
+     (/does not[^<]*/.exec(h)||["NO REASON"])[0].slice(0,42));
+   T("  the sheet says which chain is actually needed",
+     /chain 369/.test(h), (/chain 369[^<]*/.exec(h)||["ABSENT"])[0].slice(0,34));
    T("  and it does not tell a phone to install a browser extension",
      !/install/i.test(h), (/install[^<]*/i.exec(h)||["clean"])[0].slice(0,40));
    // Any other wallet still has to be reachable, or "any wallet" is a lie.
@@ -1202,6 +1218,17 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
     if(method==="wallet_switchEthereumChain"){ const e=new Error("unrecognized chain"); e.code=4902; throw e; }
     if(method==="wallet_addEthereumChain"){ const e=new Error("User rejected"); e.code=4001; throw e; }
     return null; }};
+  // A wallet this page has never heard of must still be named, not called
+  // "your wallet" -- the sheet's whole promise is that ANY wallet works.
+  const p4={walletName:"ZKX Wallet", on(){}, async request({method}){
+    if(method==="eth_requestAccounts") return [STATE.__me];
+    if(method==="eth_chainId") return "0x1";
+    if(method==="wallet_switchEthereumChain"){ const e=new Error("x"); e.code=-32004; throw e; }
+    return null; }};
+  m=await run(p4);
+  T("a wallet the page has never heard of is still named by its own label",
+    /ZKX Wallet/.test(m), m.slice(0,46));
+
   m=await run(p3);
   T("declining the add reads as declining, not as a broken wallet",
     /Rejected in wallet/.test(m) && !/will not add/.test(m), m.slice(0,58));

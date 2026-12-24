@@ -145,6 +145,10 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(
 .wrow:hover{border-color:var(--ink);background:var(--panel-2)}
 .wrow img{border-radius:7px;flex:none}
 .wdot{width:26px;height:26px;border-radius:7px;background:var(--line-2);flex:none}
+.wrow em{display:block;font-style:normal;font-size:11.5px;color:var(--ink-faint);margin-top:2px}
+/* Listed, but it is not a route anywhere. */
+.wrow.wdead{opacity:.52;cursor:default;background:none}
+.wrow.wdead:hover{border-color:var(--line);background:none}
 @media(max-width:560px){
   .sheetwrap{align-items:flex-end;padding:0}
   .sheet{max-width:none;border-radius:16px 16px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
@@ -1694,6 +1698,14 @@ function injectedName(p){
  if(p.isRabby) return "Rabby";
  if(p.isTrust||p.isTrustWallet) return "Trust Wallet";
  if(p.isMetaMask) return "MetaMask";
+ // Anything else that labels itself. No flag is invented here: a wallet this
+ // page has never heard of still gets named correctly if it carries a name,
+ // and falls back to something neutral if it does not. Any wallet announcing
+ // EIP-6963 never reaches this function at all -- it is listed by its own
+ // name and icon in the picker, which is why no per-wallet work is needed
+ // for ZKX, Internet Money or anything else that announces itself.
+ const n=p.providerInfo&&p.providerInfo.name||p.info&&p.info.name||p.walletName||p.name;
+ if(typeof n==="string"&&n&&n.length<40) return n;
  return "your wallet";
 }
 function wallets(){
@@ -1726,12 +1738,23 @@ function isMobile(){
 function dapps(){
  const u=location.href.split("#")[0];
  return [
-  {name:"MetaMask",        url:"https://metamask.app.link/dapp/"+u.replace(/^https?:\/\//,"")},
-  {name:"Base App \u00b7 Coinbase Wallet", url:"https://go.cb-w.com/dapp?cb_url="+encodeURIComponent(u)},
-  {name:"Trust Wallet",    url:"https://link.trustwallet.com/open_url?coin_id=60&url="+encodeURIComponent(u)},
-  {name:"Rabby",           url:"https://rabby.io/open?url="+encodeURIComponent(u)}
+  {name:"MetaMask", url:"https://metamask.app.link/dapp/"+u.replace(/^https?:\/\//,"")},
+  // READ FROM RABBY'S OWN SOURCE, not from a blog. RabbyHub/rabby-mobile
+  // constant/universalLink.ts gives the release host go.rabby.io and the path
+  // /mobile/; hooks/universalLink.ts reads _cmd=open-dapp with the target in
+  // `dapp`. The first draft of this list invented rabby.io/open?url=, which
+  // goes nowhere -- a plausible-looking URL is not a verified one.
+  {name:"Rabby", url:"https://go.rabby.io/mobile/?_cmd=open-dapp&dapp="+encodeURIComponent(u)},
+  // developer.trustwallet.com: open_url takes the SLIP44 coin_id; 60 is EVM.
+  {name:"Trust Wallet", url:"https://link.trustwallet.com/open_url?coin_id=60&url="+encodeURIComponent(u)}
  ];
 }
+/* CANNOT REACH THALER AT ALL. Confirmed on a device: Base App does not carry
+   PulseChain, and a wallet without chain 369 cannot open a vault whatever the
+   page does. Listed rather than hidden, because somebody holding Base App
+   will otherwise keep trying it; listed WITHOUT a link, because sending them
+   into it would be sending them nowhere. */
+const NO_PULSECHAIN=[{name:"Base App \u00b7 Coinbase Wallet", why:"does not support PulseChain"}];
 function pickMobileWallet(){
  closePicker();
  const u=location.href.split("#")[0];
@@ -1742,7 +1765,9 @@ function pickMobileWallet(){
   +'<p class="hint" style="margin-bottom:14px">A phone browser cannot reach a wallet app on its own. Pick yours and Thaler reopens inside it, where connecting works.</p>'
   +dapps().map(w=>'<a class="wrow" href="'+escA(w.url)+'"><span class="wdot"></span><span>'+esc(w.name)+'</span></a>').join("")
   +'<button class="wrow" data-copy="1"><span class="wdot"></span><span>Any other wallet \u2014 copy the link</span></button>'
-  +'<p class="hint" id="wcopy" style="margin-top:12px">Every wallet with a built-in browser works: copy this link, open your wallet, and paste it into its browser.</p>'
+  +NO_PULSECHAIN.map(w=>'<div class="wrow wdead"><span class="wdot"></span><span>'+esc(w.name)
+    +'<em>'+esc(w.why)+'</em></span></div>').join("")
+  +'<p class="hint" id="wcopy" style="margin-top:12px">Thaler runs on PulseChain, chain 369. Any wallet that carries it and has a built-in browser works \u2014 copy this link, open your wallet, and paste it into its browser.</p>'
   +'<button class="btn" style="width:100%;margin-top:14px" data-x="1">Cancel</button></div>';
  document.body.appendChild(m);
  m.onclick=(e)=>{
