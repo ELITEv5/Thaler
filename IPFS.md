@@ -5,11 +5,11 @@ back to the landing page resolves inside the same CID.
 
 | | |
 |---|---|
-| CID | `bafybeiecogqtlijh4mhnwoxuehy4hst7i53zmnkeyh334v5mmaixk2zvzm` |
+| CID | `bafybeigotokeho7vg5olmomzkilediugg3yiphb5usnpuxgbdmepojdrsm` |
 | Pinned | 2026-12-24 |
-| Supersedes | `bafybeictzhx…ejbi` (fall-percentage fix), and two before it |
+| Supersedes | `bafybeiecog…zvzm` (before the mobile wallet-connect fixes), and three before it |
 | Name | `thaler-site` |
-| Contents | 24 files, 1.10 MB — landing at `/`, dapp at `/app/` |
+| Contents | 24 files, 1.11 MB — landing at `/`, dapp at `/app/` |
 
 Re-pin with `./pin-site.sh` (`--dry-run` lists the payload first). It
 reads the JWT from `~/.config/pinata/jwt` and never puts it in argv.
@@ -41,8 +41,20 @@ where the upstream's CSP is irrelevant, and re-serves the bytes under its
 own headers. No service worker, so it also works inside a wallet's in-app
 browser, where service-worker gateways render blank.
 
-This CID is already in that worker's `ALLOW` list. The worker still needs
-deploying from the `ogbnk@proton.me` Cloudflare account.
+This CID is in that worker's `ALLOW` list and the worker is **deployed**
+(version `384146f0`, 2026-12-24). The four superseded Thaler CIDs are kept
+on purpose so links already in the wild keep resolving.
+
+The worker now also SETS what it strips from upstream. It had always
+dropped the upstream's `Content-Security-Policy` and `X-Frame-Options` —
+that is the whole reason it exists — but nothing put ours back, so every
+dapp it served could be framed by anyone. It now sends
+`frame-ancestors 'none'`, `X-Frame-Options: DENY`, `nosniff` and
+`no-referrer`. Only `frame-ancestors` is sent as CSP, deliberately: a
+fuller policy would intersect with each page's own meta CSP and break
+dapps that need inline scripts and their own RPC hosts. `nosniff` was
+checked first against Thaler's and PrivX's scripts, which the upstream
+labels `text/javascript` correctly.
 
 A Thaler-branded route (`ipfs.thaler.cash` pointing at the same worker
 code) would be better than borrowing the SunSystem hostname, and is worth
