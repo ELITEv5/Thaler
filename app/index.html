@@ -222,6 +222,29 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(
 .msg.warn{background:var(--warn-a);border-color:var(--warn);color:var(--warn)}
 .msg.info{background:var(--panel-2);border-color:var(--line-2);color:var(--ink-dim)}
 .msg code{font-family:var(--mono);font-size:11.5px;word-break:break-all}
+/* WALLET MESSAGES MUST BE VISIBLE FROM THE CONNECT BUTTON. #connect lives in
+   the sticky header; #msg lives inside the first card, far below the fold on
+   a phone. Every reason connect() gave -- no wallet, wrong network, rejected
+   -- was written somewhere the person could not see, so the button read as
+   simply dead. This banner is fixed under the header instead. */
+/* 64px .hdr + 9px .reed + 1px header border. Kept as a variable so that
+   arithmetic is visible if any of the three ever changes. */
+#wmsg{--hdr-h:74px;position:fixed;left:0;right:0;top:var(--hdr-h);z-index:150;display:flex;justify-content:center;padding:0 14px;pointer-events:none}
+/* OPAQUE. The .msg tints are translucent by design -- fine inside a card on
+   the page background, unreadable floating over whatever happens to be
+   scrolled underneath a fixed banner. The panel colour goes underneath and
+   the tint is layered on top of it as an image, so each state keeps its
+   colour without letting the page through. */
+#wmsg .msg{pointer-events:auto;max-width:640px;margin:9px 0;cursor:pointer;
+ background-color:var(--panel);
+ box-shadow:0 12px 34px rgba(13,16,20,.18),0 2px 6px rgba(13,16,20,.08)}
+#wmsg .msg.err{background-image:linear-gradient(var(--bad-a),var(--bad-a))}
+#wmsg .msg.ok{background-image:linear-gradient(var(--ok-a),var(--ok-a))}
+#wmsg .msg.warn{background-image:linear-gradient(var(--warn-a),var(--warn-a))}
+#wmsg .msg.info{border-color:var(--line-2);color:var(--ink)}
+#wmsg .msg::after{content:"\00d7";float:right;margin-left:12px;font-weight:700;
+ font-size:16px;line-height:1.2;opacity:.45}
+a.wrow{text-decoration:none;color:inherit}
 .fix{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
 .fix>div{flex:1;min-width:150px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .fix .t{font-size:11.5px;color:var(--ink-faint);margin-bottom:5px}
@@ -274,6 +297,7 @@ footer b{color:var(--ink-dim);font-weight:500}
  <div class="pill"><i class="dot" id="netdot"></i><span id="nettxt">read-only</span></div>
  <button class="btn" id="connect">Connect wallet</button>
 </div><div class="reed"></div></header>
+<div id="wmsg" aria-live="polite"></div>
 <div class="wrap">
  <div class="strip">
   <div class="px"><b class="num" id="price">—</b><span>per PLS</span></div>
@@ -1647,6 +1671,62 @@ function wallets(){
  if(!l.length&&window.ethereum) l.push({info:{uuid:"injected",name:"Browser wallet",icon:""},provider:window.ethereum});
  return l;
 }
+/* Writes to the fixed banner, not to #msg half a screen away. */
+function wnote(k,h){
+ const el=$("#wmsg"); if(!el) return;
+ el.innerHTML = h ? '<div class="msg '+k+'" role="status">'+h+'</div>' : "";
+ const d=el.firstChild; if(d) d.onclick=()=>{ el.innerHTML=""; };
+}
+const escA=s=>esc(s).replace(/"/g,"&quot;");
+
+/* A PHONE BROWSER HAS NO WALLET TO TALK TO. MetaMask and Coinbase Wallet on a
+   phone are separate apps, each with its own in-app browser; nothing is
+   injected into Safari or Chrome, so `window.ethereum` is absent and there is
+   no extension to install. Telling someone to install a wallet they already
+   have is useless. These links reopen this exact page inside the wallet app,
+   where a provider does exist. Plain <a href> navigations -- no SDK, no
+   relay, no change to the CSP. */
+function isMobile(){
+ try{
+  if(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent||"")) return true;
+  return matchMedia("(pointer:coarse)").matches && matchMedia("(max-width:900px)").matches;
+ }catch(e){ return false; }
+}
+function dapps(){
+ const u=location.href.split("#")[0];
+ return [
+  {name:"MetaMask",        url:"https://metamask.app.link/dapp/"+u.replace(/^https?:\/\//,"")},
+  {name:"Coinbase Wallet", url:"https://go.cb-w.com/dapp?cb_url="+encodeURIComponent(u)},
+  {name:"Trust Wallet",    url:"https://link.trustwallet.com/open_url?coin_id=60&url="+encodeURIComponent(u)},
+  {name:"Rabby",           url:"https://rabby.io/open?url="+encodeURIComponent(u)}
+ ];
+}
+function pickMobileWallet(){
+ closePicker();
+ const u=location.href.split("#")[0];
+ const m=document.createElement("div");
+ m.id="wpick"; m.className="sheetwrap";
+ m.innerHTML='<div class="sheet" role="dialog" aria-modal="true" aria-label="Open in a wallet">'
+  +'<h3>Open in your wallet</h3>'
+  +'<p class="hint" style="margin-bottom:14px">A phone browser cannot reach a wallet app on its own. Pick yours and Thaler reopens inside it, where connecting works.</p>'
+  +dapps().map(w=>'<a class="wrow" href="'+escA(w.url)+'"><span class="wdot"></span><span>'+esc(w.name)+'</span></a>').join("")
+  +'<button class="wrow" data-copy="1"><span class="wdot"></span><span>Any other wallet \u2014 copy the link</span></button>'
+  +'<p class="hint" id="wcopy" style="margin-top:12px">Every wallet with a built-in browser works: copy this link, open your wallet, and paste it into its browser.</p>'
+  +'<button class="btn" style="width:100%;margin-top:14px" data-x="1">Cancel</button></div>';
+ document.body.appendChild(m);
+ m.onclick=(e)=>{
+  if(e.target===m||e.target.closest("[data-x]")) return closePicker();
+  if(e.target.closest("[data-copy]")){
+   const say=t=>{ const h=$("#wcopy"); if(h) h.textContent=t; };
+   try{
+    navigator.clipboard.writeText(u).then(
+     ()=>say("Copied. Open your wallet, find its browser, and paste."),
+     ()=>say(u));
+   }catch(err){ say(u); }
+   return;
+  }
+ };
+}
 function closePicker(){ const m=$("#wpick"); if(m) m.remove(); }
 function pickWallet(list){
  closePicker();
@@ -1689,7 +1769,16 @@ async function connect(silentArg){
  // calls it, not the way that happens to be convenient.
  const silent = silentArg===true;
  const list=wallets();
- if(!list.length) return note("err","No browser wallet found. You need one, such as Rabby or MetaMask.");
+ if(!list.length){
+  // The 300ms reconnect runs this on every page load. The old code wrote an
+  // error into #msg there, unasked; popping a sheet would be worse. A silent
+  // pass with no wallet is not a failure -- it is a visitor reading the page.
+  if(silent) return;
+  // On a phone this is not "install a wallet" -- it is "you are in the wrong
+  // browser". Two entirely different remedies behind one old message.
+  if(isMobile()) return pickMobileWallet();
+  return wnote("err","No browser wallet found. Install one \u2014 Rabby, MetaMask or Coinbase Wallet \u2014 then reload this page.");
+ }
  if(!chosen&&list.length>1&&!silent) return pickWallet(list);
  const picked=chosen||list[0];
  const eth=picked.provider;
@@ -1702,7 +1791,7 @@ async function connect(silentArg){
  const cbtn=$("#connect");
  if(!silent){
   cbtn.textContent="Check your wallet\u2026"; cbtn.disabled=true;
-  note("info","Approve the connection in "+esc(picked.info.name)
+  wnote("info","Approve the connection in "+esc(picked.info.name)
     +". If nothing opened, click the "+esc(picked.info.name)
     +" icon in your browser toolbar \u2014 the request is waiting there.");
  }
@@ -1715,25 +1804,38 @@ async function connect(silentArg){
   }
   let cid=BigInt(await eth.request({method:"eth_chainId"}));
   if(cid!==CHAIN){
-   note("info","Switching your wallet to PulseChain …");
+   wnote("info","Switching your wallet to PulseChain …");
+   // 4902 is the standard "chain not added" code, but phone wallets do not all
+   // send it -- some wrap it in -32603, some only say so in the message. Add
+   // on any of those, and never on 4001, which is the person declining.
+   const unknownChain=e=>e&&e.code!==4001&&(e.code===4902||e.code===-32603
+     ||/unrecognized|not added|unknown chain|add.*chain|missing/i.test(
+        e.shortMessage||e.message||e.data?.message||""));
    try{ await eth.request({method:"wallet_switchEthereumChain",params:[{chainId:CHAIN_HEX}]}); }
    catch(e){
-    if(e?.code===4902){ await eth.request({method:"wallet_addEthereumChain",params:[{
+    if(!unknownChain(e)) throw e;
+    try{
+     await eth.request({method:"wallet_addEthereumChain",params:[{
       chainId:CHAIN_HEX,chainName:"PulseChain",nativeCurrency:{name:"Pulse",symbol:"PLS",decimals:18},
-      rpcUrls:RPCS,blockExplorerUrls:["https://scan.pulsechain.com"]}]}); }
-    else throw e;
+      rpcUrls:RPCS,blockExplorerUrls:["https://scan.pulsechain.com"]}]});
+    }catch(e2){
+     if(e2?.code===4001) throw e2;
+     // Some wallets refuse to add a chain from a page at all. Say what to do
+     // rather than surfacing their internal error.
+     throw new Error("This wallet would not add PulseChain by itself. Add PulseChain (chain 369) in the wallet's own network settings, then tap Connect again.");
+    }
    }
    cid=BigInt(await eth.request({method:"eth_chainId"}));
   }
-  if(cid!==CHAIN) return note("err","Wrong network. Thaler is on PulseChain (369).");
+  if(cid!==CHAIN) return wnote("err","Wrong network. Thaler is on PulseChain (369). Switch it there and tap Connect again.");
   const bp=new E.BrowserProvider(eth);
   signer=await bp.getSigner(); me=await signer.getAddress();
   $("#connect").textContent=me.slice(0,6)+"…"+me.slice(-4);
   $("#netdot").className="dot live"; $("#nettxt").textContent="PulseChain";
   $("#go").disabled=false; $("#go").textContent=tab==="borrow"?borrowLabel():LABEL[tab];
   watchWallet(eth);
-  note(""); await refresh();
- }catch(e){ if(!silent) note("err",esc(reason(e))); }
+  wnote(""); note(""); await refresh();
+ }catch(e){ if(!silent) wnote("err",esc(reason(e))); }
  finally{
   // Whatever happened, the button must stop saying "Check your wallet".
   // On success connect() has already written the address into it.

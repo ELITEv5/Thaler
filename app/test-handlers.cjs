@@ -178,7 +178,11 @@ const vm=require("vm");
 const ctx={window:global.window, document, console, setInterval:()=>0,
   setTimeout:global.setTimeout, clearTimeout:global.clearTimeout,
   Promise, BigInt, Number, String, Object, Array, Math, JSON,
-  RegExp, Error, parseFloat, parseInt, isFinite};
+  RegExp, Error, parseFloat, parseInt, isFinite,
+  // A DESKTOP browser: the mobile path is exercised in its own context below.
+  location:{href:"https://www.thaler.cash/app/",reload(){}},
+  navigator:{userAgent:"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",clipboard:null},
+  matchMedia:()=>({matches:false})};
 ctx.globalThis=ctx;
 vm.createContext(ctx);
 
@@ -429,9 +433,14 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
     $("#connect").textContent==="Check your wallet\u2026",
     `"${$("#connect").textContent}"`);
   T("  and it cannot be clicked again meanwhile", $("#connect").disabled===true);
-  const m=($("#msg").innerHTML||"").replace(/<[^>]+>/g,"");
+  // Reads #wmsg, NOT #msg. The reason is the bug below: #msg is inside the
+  // first card, far under the fold of a phone, while #connect is pinned in
+  // the sticky header. Anything connect() said there was said invisibly.
+  const m=($("#wmsg").innerHTML||"").replace(/<[^>]+>/g,"");
   T("  and the message says where the request is waiting",
     /toolbar/.test(m), m.slice(0,90));
+  T("  and it says it somewhere pinned, not inside a card",
+    $("#msg").innerHTML==="" , `#msg="${($("#msg").innerHTML||"").slice(0,40)}"`);
   release(); await p; await tick(); await tick();
   T("  once it answers, the button is usable again",
     $("#connect").disabled===false && $("#connect").textContent!=="Check your wallet\u2026",
@@ -1054,6 +1063,84 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
   T("and nobody is named as holding anything",
     /nobody/.test($("#gv-who").textContent), `"${$("#gv-who").textContent}"`);
   G.sealed=false; G.cf=false;
+ }
+
+ console.log("\nA WALLET MESSAGE MUST BE WHERE THE WALLET BUTTON IS");
+ // THE BUG THIS EXISTS FOR. #connect is pinned in a sticky header; #msg sits
+ // inside the first card, hundreds of pixels down a phone screen. Every
+ // reason connect() gave -- no wallet, wrong network, rejected -- went there,
+ // so on a phone the button looked simply dead. Reported as "does not work".
+ {
+  T("the page has a banner for wallet messages", /id="wmsg"/.test(src));
+  T("  which is pinned, not scrolled away with the page",
+    /#wmsg\{[^}]*position:fixed/.test(src),
+    (/#wmsg\{[^}]*/.exec(src)||[""])[0].slice(0,54));
+  T("  and sits outside the cards, right under the header",
+    src.indexOf('id="wmsg"') < src.indexOf('class="wrap"'),
+    `wmsg@${src.indexOf('id="wmsg"')} firstwrap@${src.indexOf('class="wrap"')}`);
+  // If a future edit sends connect()'s reasons back to #msg, this fails.
+  const connectFn=src.slice(src.indexOf("async function connect("),
+                            src.indexOf("/* \u2500\u2500 wiring"));
+  T("  and connect() writes none of its reasons to the buried #msg",
+    !/[^w]note\("err"/.test(connectFn) && !/[^w]note\("info"/.test(connectFn),
+    (/[^w]note\("(err|info)"[^)]*/.exec(connectFn)||["none"])[0].slice(0,46));
+ }
+
+ console.log("\nON A PHONE THERE IS NO EXTENSION TO INSTALL");
+ // A phone browser injects nothing: MetaMask and Coinbase Wallet are separate
+ // apps with their own in-app browsers. The old message told the person to
+ // install a wallet they already had, and wrote it where they could not see
+ // it. A fresh context, because WALLETS and `chosen` are sticky per load.
+ {
+  const mobWin={ethers, location:{href:"https://www.thaler.cash/app/"},
+    addEventListener(){}, dispatchEvent(){ return true; }};   // NO .ethereum
+  const copied=[];
+  const ctx2={window:mobWin, document, console, setInterval:()=>0,
+    setTimeout:global.setTimeout, clearTimeout:global.clearTimeout,
+    Promise, BigInt, Number, String, Object, Array, Math, JSON,
+    RegExp, Error, parseFloat, parseInt, isFinite,
+    location:{href:"https://www.thaler.cash/app/",reload(){}},
+    navigator:{userAgent:"Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
+               clipboard:{writeText:t=>{copied.push(t); return Promise.resolve();}}},
+    matchMedia:()=>({matches:true})};
+  ctx2.globalThis=ctx2;
+  vm.createContext(ctx2);
+  vm.runInContext(script, ctx2);
+
+  // The page-load reconnect must stay quiet: a visitor with no wallet is
+  // reading, not failing. Popping a modal at them would be worse than the bug.
+  await tick();
+  T("page load with no wallet pops nothing and says nothing",
+    $("#wpick")===null && ($("#wmsg").innerHTML||"")==="",
+    `picker=${$("#wpick")?"SHOWN":"none"} msg="${($("#wmsg").innerHTML||"").slice(0,30)}"`);
+
+  await $("#connect").onclick({type:"click"});
+  await tick();
+  const sheet=$("#wpick");
+  T("tapping Connect offers to reopen Thaler inside a wallet app",
+    sheet!==null, sheet?"sheet shown":"NOTHING HAPPENED -- the dead button");
+  if(sheet){
+   const h=sheet.innerHTML||"";
+   T("  it names MetaMask and Coinbase Wallet, the two reported",
+     /MetaMask/.test(h) && /Coinbase Wallet/.test(h));
+   T("  the MetaMask link carries this exact page",
+     /metamask\.app\.link\/dapp\/www\.thaler\.cash\/app\//.test(h),
+     (/metamask[^"]*/.exec(h)||["ABSENT"])[0].slice(0,58));
+   T("  the Coinbase link carries this exact page",
+     /go\.cb-w\.com\/dapp\?cb_url=https%3A%2F%2Fwww\.thaler\.cash%2Fapp%2F/.test(h),
+     (/go\.cb-w[^"]*/.exec(h)||["ABSENT"])[0].slice(0,58));
+   T("  and it does not tell a phone to install a browser extension",
+     !/install/i.test(h), (/install[^<]*/i.exec(h)||["clean"])[0].slice(0,40));
+   // Any other wallet still has to be reachable, or "any wallet" is a lie.
+   T("  with a copy-the-link route for every other wallet",
+     /data-copy/.test(h) && /any other wallet/i.test(h));
+   sheet.closest=sel=>sel==="[data-copy]"?{}:null;
+   sheet.onclick({target:sheet.closest("[data-copy]")===null?sheet:{closest:sel=>sel==="[data-copy]"?{}:null}});
+   await tick();
+   T("  and the copy route copies the page's own url",
+     copied.length===1 && copied[0]==="https://www.thaler.cash/app/",
+     copied.length?copied[0]:"NOTHING COPIED");
+  }
  }
 
  console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"handlers behave correctly"));
