@@ -119,6 +119,11 @@ function Contract(addr,abi,prov){
 }
 const ethers={ Contract, parseUnits, formatUnits,
   JsonRpcProvider:function(){ return {getBalance:async()=>STATE.__native??0n}; },
+  // The page builds a FallbackProvider when several RPCs are configured, so
+  // the mock must carry one or the tests exercise a branch the browser never
+  // takes. quorum is irrelevant here; it just has to behave like a provider.
+  FallbackProvider:function(cfgs){ return {getBalance:async()=>STATE.__native??0n,
+    __rpcCount:(cfgs||[]).length}; },
   BrowserProvider:function(){ return {getSigner:async()=>({getAddress:async()=>STATE.__me})}; } };
 
 const ethereum={ // minimal injected-wallet mock, already on PulseChain
@@ -127,7 +132,25 @@ const ethereum={ // minimal injected-wallet mock, already on PulseChain
     if(method==="eth_chainId") return "0x171";
     return null;
   }, on(){} };
-global.window={ethers, ethereum, location:{reload(){}}};
+// addEventListener/dispatchEvent so the page's EIP-6963 discovery runs here
+// too. With nothing announcing, wallets() must fall back to window.ethereum --
+// which is exactly the path an older single-wallet browser takes.
+const _listeners={};
+global.window={ethers, ethereum, location:{reload(){}},
+  addEventListener(t,f){ (_listeners[t]=_listeners[t]||[]).push(f); },
+  dispatchEvent(e){ (_listeners[e&&e.type]||[]).forEach(f=>f(e)); return true; },
+  announce(info,provider){ this.dispatchEvent({type:"eip6963:announceProvider",detail:{info,provider}}); }};
+global.Event=function(t){ this.type=t; };
+// Enough DOM for the wallet picker to actually run: it creates an element,
+// gives it an id, fills innerHTML and appends it to body.
+document.createElement=(tag)=>{
+  const e=mkEl({tag,data:{}});
+  Object.defineProperty(e,"id",{get(){return e.attrs.id;},set(v){e.attrs.id=v;}});
+  e.remove=()=>{ const i=els.indexOf(e); if(i>=0) els.splice(i,1); };
+  e.closest=()=>null;
+  return e;
+};
+document.body={appendChild(e){ els.push(e); return e; }};
 global.document=document; global.console=console;
 global.setInterval=()=>0;
 /* ── a controllable clock, because the page debounces ──────────────────
@@ -358,6 +381,100 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
   const b=$("#health").innerHTML||"";
   T("109% is liquidatable", /Liquidatable now/.test(b),
     b.replace(/<[^>]+>/g,"").slice(0,76));
+ }
+
+ console.log("\nWALLET DISCOVERY -- EIP-6963, not whichever extension won the race");
+ // window.ethereum is one slot every extension overwrites, so with two
+ // installed the page talks to whoever loaded last. These assert the three
+ // cases: nothing announces, one announces, several announce.
+ {
+  const mk=(name)=>({ info:{uuid:"u-"+name,name,icon:""},
+                      provider:{request:ethereum.request, on(){}} });
+  // (a) nothing announced -> falls back to window.ethereum, no picker
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  T("no announcements -> connects via window.ethereum, no picker",
+    $("#wpick")===null && $("#nettxt").textContent==="PulseChain",
+    `picker=${$("#wpick")?"shown":"none"} net="${$("#nettxt").textContent}"`);
+
+  // (c) two announced -> the person is asked which one
+  window.announce(mk("Rabby").info, mk("Rabby").provider);
+  window.announce(mk("MetaMask").info, mk("MetaMask").provider);
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  const pick=$("#wpick");
+  T("two wallets announced -> a picker is shown, not a coin flip",
+    pick!==null, pick?"picker present":"NO PICKER -- one was chosen silently");
+  if(pick){
+   T("  and it names both of them",
+     /Rabby/.test(pick.innerHTML||"") && /MetaMask/.test(pick.innerHTML||""),
+     (pick.innerHTML||"").replace(/<[^>]+>/g," ").replace(/\s+/g," ").slice(0,64));
+   // Choose the first. This is not tidying up -- it is the other half of the
+   // feature, and leaving it out broke all 34 assertions after this block:
+   // with two wallets announced and none chosen, every later connect() opened
+   // the picker instead of connecting, so refresh() never ran again and the
+   // suite read stale state. A test that leaves global state changed is a
+   // test that breaks its neighbours.
+   await pick.onclick({target:{closest:(sel)=>sel===".wrow"?{dataset:{i:"0"}}:null}});
+   await tick(); await tick();
+   T("  choosing one closes the picker and connects",
+     $("#wpick")===null && $("#nettxt").textContent==="PulseChain",
+     `picker=${$("#wpick")?"still open":"closed"} net="${$("#nettxt").textContent}"`);
+  }
+ }
+
+ console.log("\nTHE VERDICT BLOCK -- every branch, driven by the real refresh()");
+ // This block is the first and sometimes only thing a borrower reads, so an
+ // unexercised branch here misinforms somebody about whether their collateral
+ // is about to be taken. The #go button proved this session that a branch
+ // nobody reaches is a branch that does not work.
+ {
+  const col=2000000n*U;
+  const at=r=>(col*PRICE*100n)/(U*BigInt(r));   // the debt that puts it at r%
+  const cases=[
+   // ratio, state,            action begins with,   fall % in the sentence
+   [400n, "Safe",            "No action needed",   72],
+   [180n, "Watch it",        "Nothing to do yet",  38],
+   [140n, "Below the floor", "Add collateral",     21],
+   [105n, "Act now",         "Add collateral",     null],
+  ];
+  for(const [r,wantState,wantAct,wantFall] of cases){
+   const debt=at(r);
+   STATE.vaultInfo=()=>[col,debt,r,0n,0n,0n,true];
+   STATE.peekPriceView=()=>[PRICE,0n];
+   STATE.getLiquidationPrice=()=>[PRICE,true];
+   if($("#connect").onclick) await $("#connect").onclick();
+   await tick(); await tick();
+   const st=$("#v-state").textContent, ac=$("#v-act").textContent, sub=$("#v-sub").textContent;
+   T(`${r}% -> "${st}"`, st===wantState, `want "${wantState}"`);
+   T(`  tells them what to do: "${ac.slice(0,38)}"`, ac.startsWith(wantAct), `want "${wantAct}…"`);
+   if(wantFall!==null){
+    T(`  and states the fall as ${wantFall}%`, sub.includes(wantFall+"%"), sub.slice(0,76));
+    // It must never claim MORE room than the banner does.
+    const m=(($("#health").innerHTML||"").replace(/<[^>]+>/g,"")).match(/fall ([\d.]+)% /);
+    if(m) T(`  never overstates the banner's ${m[1]}%`, wantFall<=parseFloat(m[1]),
+            `headline ${wantFall}% vs banner ${m[1]}%`);
+   }
+   // THE POINT OF THIS REDESIGN. A leading minus sign was read as a loss when
+   // it was meant to express cushion, which is exactly backwards. Nothing in
+   // the block may open with one again.
+   for(const [id,txt] of [["v-state",st],["v-act",ac],["v-sub",sub]])
+    T(`  #${id} does not open with a minus sign`, !/^\s*[\u2212-]/.test(txt), JSON.stringify(txt.slice(0,22)));
+   // the meter marker must land inside the track
+   const left=parseFloat($("#v-mark").style.left);
+   T(`  meter marker at ${left.toFixed(0)}% of the track`, left>=0&&left<=100, String(left));
+  }
+  // debt-free: nothing can be liquidated, so nothing may imply a threshold
+  STATE.vaultInfo=()=>[col,0n,0n,0n,0n,0n,true];
+  STATE.peekPriceView=()=>[PRICE,0n];
+  STATE.getLiquidationPrice=()=>[PRICE,true];
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick(); await tick();
+  T(`no debt -> "${$("#v-state").textContent}" / "${$("#v-act").textContent}"`,
+    $("#v-state").textContent==="No debt" && $("#v-act").textContent==="No action needed.",
+    `got "${$("#v-state").textContent}"`);
+  T("  and the marker reads 'no debt', not a ratio",
+    $("#v-markval").textContent==="no debt", $("#v-markval").textContent);
  }
 
  console.log("\nALREADY COLLATERALISED -- borrowing must not demand a fresh deposit");

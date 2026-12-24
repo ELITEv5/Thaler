@@ -21,3 +21,4 @@ docs/V2-*.md
 # (par redemption is a race once the estate is exhausted). Same rule, same
 # reason. Flip both together when the spec is published.
 sim/
+_site/

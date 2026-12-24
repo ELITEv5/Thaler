@@ -1,0 +1,14 @@
+/*
+  X-Frame-Options: DENY
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=()
+  Cross-Origin-Opener-Policy: same-origin
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://rpc.pulsechain.com https://pulsechain-rpc.publicnode.com https://pulsechain.publicnode.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/app/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/app/ethers.umd.min.js
+  Cache-Control: public, max-age=31536000, immutable

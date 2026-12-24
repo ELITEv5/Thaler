@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Thaler — a dollar you mint yourself</title>
+<meta name="description" content="Thaler (THLR) is a dollar-denominated stablecoin you borrow into existence against PLS you already own, on PulseChain. No issuer, no pause switch, no blacklist.">
+<link rel="icon" href="brand/thaler-compact.svg" type="image/svg+xml">
+<meta property="og:title" content="Thaler — a dollar you mint yourself">
+<meta property="og:description" content="Borrow dollars against your PLS. 1% a year, $5 minimum, no issuer and no pause switch.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="brand/render/thaler-compact.svg.png">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+/* ── Instrument Serif, served from this directory ─────────────────────
+   Was loaded from fonts.googleapis.com, which told Google the IP of
+   every visitor and left the IPFS copy depending on a Google server
+   being reachable. 52KB of woff2 removes both problems. Inter and
+   JetBrains Mono are gone in favour of the system stacks, so this is
+   now the only webfont on the page. */
+@font-face{font-family:'Instrument Serif';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/instrument-serif-regular-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Instrument Serif';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/instrument-serif-regular-latinext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Instrument Serif';font-style:italic;font-weight:400;font-display:swap;src:url(fonts/instrument-serif-italic-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Instrument Serif';font-style:italic;font-weight:400;font-display:swap;src:url(fonts/instrument-serif-italic-latinext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
+:root{
+  /* Bare `font: 500 14px/1 Inter` has no fallback: if Google Fonts cannot
+     be reached -- an IPFS gateway CSP, offline, or Google blocked where the
+     visitor is -- those elements render in the browser default serif. Every
+     declaration now carries the full stack. */
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,sans-serif;
+  /* LIGHT IS THE DESIGN. The mark is a dark coin, and a dark coin struck on
+     paper is the stronger expression -- it is how the object actually looks.
+     Dark stays available as an explicit opt-in below, but it is not served
+     from prefers-color-scheme: a visitor whose system is dark should still
+     see the brand. */
+  --ink:#0D1014;
+  --silver:#D7DBE0;
+  --bg:#EDEFF2;
+  --surface:#FFFFFF;
+  --surface-2:#F7F8FA;
+  --edge:rgba(255,255,255,.9);   /* the highlight a raised edge catches */
+  --text:#0D1014;
+  --muted:#5A6470;               /* 6.01:1 on white */
+  --dim:#5F6874;                 /* 5.65:1 on white, 4.90:1 on the paper */
+  --line:rgba(13,16,20,.11);
+  --line-strong:rgba(13,16,20,.22);
+  --reed:rgba(13,16,20,.26);
+  --shadow:0 1px 2px rgba(13,16,20,.05),0 12px 36px rgba(13,16,20,.07);
+  --radius:14px;
+  --maxw:1120px;
+}
+:root[data-theme="dark"]{
+  --bg:#08090C;
+  --surface:#13181F;
+  --surface-2:#1A212A;
+  --edge:rgba(215,219,224,.07);
+  --text:#D7DBE0;
+  --muted:#8792A0;
+  --dim:#7E8896;
+  --line:rgba(215,219,224,.13);
+  --line-strong:rgba(215,219,224,.26);
+  --reed:rgba(215,219,224,.30);
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 40px rgba(0,0,0,.35);
+}
+
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,sans-serif;
+  font-size:16px;
+  line-height:1.6;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+a{color:inherit}
+h1,h2,h3{font-family:"Instrument Serif",Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.01em;line-height:1.08;margin:0}
+p{margin:0}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 16px}
+@media(min-width:760px){.wrap{padding:0 32px}}
+
+/* ── the milled edge of a coin, used as a rule ───────────────── */
+.reed{
+  height:11px;
+  background-image:repeating-linear-gradient(90deg,var(--reed) 0 1px,transparent 1px 6px);
+  opacity:.85;
+  mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+}
+.rule{height:1px;background:var(--line);border:0;margin:0}
+
+/* ── nav ─────────────────────────────────────────────────────── */
+nav{
+  position:sticky;top:0;z-index:50;
+  background:color-mix(in srgb,var(--bg) 88%,transparent);
+  backdrop-filter:saturate(140%) blur(12px);
+  -webkit-backdrop-filter:saturate(140%) blur(12px);
+  border-bottom:1px solid var(--line);
+}
+.navin{display:flex;align-items:center;gap:20px;height:62px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;flex:0 0 auto}
+.brand svg{width:28px;height:28px;display:block;border-radius:50%}
+.brand b{font-family:"Instrument Serif",serif;font-weight:400;font-size:21px;letter-spacing:.01em}
+.navlinks{display:none;gap:26px;margin-left:auto;font-size:14px;color:var(--muted)}
+.navlinks a{text-decoration:none;transition:color .15s}
+.navlinks a:hover{color:var(--text)}
+@media(min-width:860px){.navlinks{display:flex}}
+.navcta{margin-left:auto}
+@media(min-width:860px){.navcta{margin-left:26px}}
+
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:11px 20px;border-radius:999px;
+  font-size:14.5px;font-weight:500;text-decoration:none;
+  border:1px solid transparent;white-space:nowrap;
+  transition:transform .12s ease,background .15s,border-color .15s,opacity .15s;
+}
+.btn:active{transform:translateY(1px)}
+.btn-primary{background:var(--text);color:var(--bg);border-color:var(--text)}
+.btn-primary:hover{opacity:.88}
+.btn-ghost{border-color:var(--line-strong);color:var(--text)}
+.btn-ghost:hover{border-color:var(--text)}
+.btn-lg{padding:14px 26px;font-size:16px}
+
+/* ── hero ────────────────────────────────────────────────────── */
+header{position:relative;overflow:hidden;scroll-margin-top:74px}
+.glow{
+  position:absolute;left:50%;top:-220px;width:900px;height:620px;
+  transform:translateX(-50%);pointer-events:none;
+  background:radial-gradient(ellipse at center,rgba(13,16,20,.05),transparent 65%);
+}
+:root[data-theme="dark"] .glow{background:radial-gradient(ellipse at center,rgba(215,219,224,.09),transparent 65%)}
+.hero{position:relative;padding:62px 0 54px;text-align:center}
+@media(min-width:760px){.hero{padding:92px 0 76px}}
+.coin{width:112px;height:112px;margin:0 auto 30px;display:block;border-radius:50%;
+  box-shadow:0 2px 6px rgba(0,0,0,.35),0 18px 50px rgba(0,0,0,.30)}
+@media(min-width:760px){.coin{width:140px;height:140px;margin-bottom:36px}}
+.hero h1{font-size:clamp(40px,8.2vw,74px);letter-spacing:-.02em}
+.hero h1 em{font-style:italic}
+.lede{
+  margin:22px auto 0;max-width:620px;
+  font-size:clamp(16.5px,2.3vw,19.5px);color:var(--muted);line-height:1.58;
+}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:34px}
+.ticker{
+  margin-top:28px;font-size:13px;color:var(--dim);
+  display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;
+}
+.dot{width:6px;height:6px;border-radius:50%;background:#4ADE80;box-shadow:0 0 0 3px rgba(74,222,128,.16);flex:0 0 auto}
+
+/* ── section furniture ───────────────────────────────────────── */
+section{padding:66px 0;scroll-margin-top:74px}
+@media(min-width:760px){section{padding:92px 0}}
+/* A reading column for the one section that is mostly prose. Left-aligned
+   at full width it left half the screen empty and read as unfinished. */
+.narrow{max-width:760px}
+.narrow .h2{max-width:22ch}
+.narrow .sub{max-width:none}
+.eyebrow{
+  font-size:11.5px;letter-spacing:.17em;text-transform:uppercase;
+  color:var(--dim);font-weight:500;margin-bottom:16px;
+}
+.h2{font-size:clamp(28px,4.6vw,42px);letter-spacing:-.015em;max-width:17ch}
+.sub{margin-top:16px;max-width:60ch;color:var(--muted);font-size:17px}
+
+/* ── motion ──────────────────────────────────────────────────
+   Restrained on purpose: a fade and a short rise on reveal, a lift on
+   hover, one slow turn on the rosette, one slow sweep on the coin.
+   Every one of them is switched off for prefers-reduced-motion. */
+/* THE HIDING IS OPT-IN, SET BY SCRIPT. If the inline script never runs --
+   JS disabled, a CSP, an old browser, an error earlier in the file -- the
+   `reveal` class is never added and every section is simply visible. The
+   first version hid .r by default and relied on IntersectionObserver to
+   bring it back, so any failure of that one API left a blank page below
+   the fold with no way to recover. */
+.reveal .r{opacity:0;transform:translateY(14px);
+   transition:opacity .62s cubic-bezier(.22,.61,.36,1),transform .62s cubic-bezier(.22,.61,.36,1)}
+.reveal .r.in{opacity:1;transform:none}
+.reveal .steps.in .step,.diffs.in .diff,.proof.in .pstat{animation:rise .55s cubic-bezier(.22,.61,.36,1) backwards}
+.reveal .steps.in .step:nth-child(2),.diffs.in .diff:nth-child(2),.proof.in .pstat:nth-child(2){animation-delay:.07s}
+.reveal .steps.in .step:nth-child(3),.diffs.in .diff:nth-child(3),.proof.in .pstat:nth-child(3){animation-delay:.14s}
+.reveal .diffs.in .diff:nth-child(4),.proof.in .pstat:nth-child(4){animation-delay:.21s}
+.reveal .diffs.in .diff:nth-child(5){animation-delay:.28s}
+.reveal .diffs.in .diff:nth-child(6){animation-delay:.35s}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+
+/* ── the guilloche rosette ───────────────────────────────── */
+.guilloche{
+  position:absolute;left:50%;top:50%;
+  width:min(136vw,1120px);height:min(136vw,1120px);
+  transform:translate(-50%,-50%);
+  pointer-events:none;z-index:0;
+  stroke:var(--text);fill:none;
+  opacity:.10;
+  animation:turn 240s linear infinite;
+  /* Hollow the centre so the headline sits on clean ground and the
+     engraving reads as a ring around the coin, the way a medal is struck. */
+  mask-image:radial-gradient(circle at center,transparent 17%,#000 36%,#000 54%,transparent 76%);
+  -webkit-mask-image:radial-gradient(circle at center,transparent 17%,#000 36%,#000 54%,transparent 76%);
+}
+@keyframes turn{to{transform:translate(-50%,-50%) rotate(360deg)}}
+/* Dark strokes on paper read much louder than light strokes on black, so the
+   engraving is dialled back in light mode rather than sharing one value. */
+:root[data-theme="dark"] .guilloche{opacity:.16}
+
+/* ── the coin, catching the light once every eight seconds ── */
+.coinwrap{position:relative;width:112px;height:112px;margin:0 auto 30px;border-radius:50%}
+@media(min-width:760px){.coinwrap{width:140px;height:140px;margin-bottom:36px}}
+.coinwrap .shine{
+  position:absolute;inset:0;border-radius:50%;pointer-events:none;overflow:hidden;
+  background:linear-gradient(105deg,transparent 38%,rgba(255,255,255,.42) 48%,transparent 58%);
+  background-size:260% 100%;background-position:150% 0;
+  animation:sweep 8s ease-in-out infinite;
+  mix-blend-mode:soft-light;
+}
+:root[data-theme="dark"] .coinwrap .shine{mix-blend-mode:screen}
+@keyframes sweep{0%,62%{background-position:160% 0}88%,100%{background-position:-60% 0}}
+
+/* ── hover: things lift, as a card on a desk would ─────────── */
+.step,.diff,.pstat,.stat{transition:transform .22s cubic-bezier(.22,.61,.36,1),background .22s}
+@media(hover:hover){
+  .step:hover,.pstat:hover{transform:translateY(-3px);background:var(--surface-2)}
+  .diff:hover{background:var(--surface-2)}
+  .cmp tbody tr{transition:background .18s}
+  .cmp tbody tr:hover td,.cmp tbody tr:hover th{background:var(--surface-2)}
+}
+/* A hairline along the top edge, the way a raised metal face catches light. */
+.step,.diff,.pstat,.stat,.live,.note,.cmp-wrap{box-shadow:inset 0 1px 0 var(--edge)}
+
+@media (prefers-reduced-motion: reduce){
+  .r{opacity:1;transform:none;transition:none}
+  .guilloche,.coinwrap .shine,.steps.in .step,.diffs.in .diff,.proof.in .pstat{animation:none}
+  .coinwrap .shine{display:none}
+  .step,.diff,.pstat,.stat{transition:none}
+  @media(hover:hover){.step:hover,.pstat:hover{transform:none}}
+}
+
+/* ── the live pill in the nav, as Ethena carries its APY ─────── */
+.pill{
+  display:none;align-items:center;gap:7px;margin-left:auto;
+  padding:6px 13px;border:1px solid var(--line-strong);border-radius:999px;
+  font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;
+}
+@media(min-width:1040px){.pill{display:inline-flex}}
+.pill+.navcta{margin-left:12px}
+
+/* ── the four-stat proof bar ─────────────────────────────────── */
+.proof{
+  display:grid;gap:1px;background:var(--line);
+  border:1px solid var(--line);border-radius:var(--radius);
+  overflow:hidden;margin:40px 0 0;
+}
+@media(min-width:560px){.proof{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:940px){.proof{grid-template-columns:repeat(4,1fr)}}
+.pstat{background:var(--surface);padding:26px 22px;text-align:center}
+.pv{
+  font-family:"Instrument Serif",serif;font-size:42px;line-height:1;
+  letter-spacing:-.02em;margin-bottom:9px;font-variant-numeric:tabular-nums;
+}
+.pl{font-size:13px;color:var(--muted);line-height:1.45}
+
+/* ── the comparison table ────────────────────────────────────── */
+.cmp-wrap{margin-top:40px;overflow-x:auto;-webkit-overflow-scrolling:touch;
+  border:1px solid var(--line);border-radius:var(--radius);position:relative}
+/* On a phone the table scrolls inside this box. Without an edge fade there is
+   nothing to say so, and the third column simply looks missing. */
+@media(max-width:620px){
+  .cmp-wrap{
+    background:linear-gradient(90deg,var(--surface) 30%,transparent),
+               linear-gradient(90deg,transparent,var(--surface) 70%) 100% 0,
+               radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.28),transparent),
+               radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.28),transparent) 100% 0;
+    background-repeat:no-repeat;
+    background-size:40px 100%,40px 100%,14px 100%,14px 100%;
+    background-attachment:local,local,scroll,scroll;
+  }
+}
+.cmp{width:100%;border-collapse:collapse;font-size:14.5px;min-width:560px}
+.cmp th,.cmp td{padding:15px 18px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.cmp tbody tr:last-child th,.cmp tbody tr:last-child td{border-bottom:0}
+.cmp thead th{
+  font-size:11.5px;letter-spacing:.13em;text-transform:uppercase;
+  color:var(--dim);font-weight:500;background:var(--surface-2);
+  border-bottom:1px solid var(--line-strong);
+}
+.cmp thead th:nth-child(2){color:var(--text)}
+.cmp tbody th{font-weight:400;color:var(--muted);width:34%}
+.cmp td{color:var(--muted)}
+.cmp td.good{color:var(--text);font-weight:500}
+.cmp td.bad{color:var(--text);font-weight:500;opacity:.78}
+.cmp tbody tr td:nth-child(2){background:var(--surface-2)}
+
+/* ── steps ───────────────────────────────────────────────────── */
+.steps{display:grid;gap:14px;margin-top:40px}
+@media(min-width:800px){.steps{grid-template-columns:repeat(3,1fr);gap:18px}}
+.step{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  padding:26px 24px 28px;position:relative;
+}
+.step .n{
+  font-family:"Instrument Serif",serif;font-size:14px;
+  width:30px;height:30px;border-radius:50%;border:1px solid var(--line-strong);
+  display:flex;align-items:center;justify-content:center;color:var(--muted);margin-bottom:18px;
+}
+.step h3{font-size:22px;margin-bottom:9px}
+.step p{color:var(--muted);font-size:15px;line-height:1.55}
+
+/* ── difference grid ─────────────────────────────────────────── */
+.diffs{display:grid;gap:1px;margin-top:40px;background:var(--line);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+@media(min-width:720px){.diffs{grid-template-columns:1fr 1fr}}
+.diff{background:var(--surface);padding:28px 24px}
+.diff .k{
+  font-family:"Instrument Serif",serif;font-size:31px;line-height:1;
+  display:block;margin-bottom:12px;letter-spacing:-.01em;
+}
+.diff h3{font-size:16px;font-family:var(--sans);font-weight:600;letter-spacing:0;margin-bottom:7px}
+.diff p{color:var(--muted);font-size:14.5px;line-height:1.55}
+
+/* ── live panel ──────────────────────────────────────────────── */
+.live{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;margin-top:36px}
+.livehead{display:flex;align-items:center;gap:10px;padding:16px 22px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.stats{display:grid;gap:1px;background:var(--line)}
+@media(min-width:620px){.stats{grid-template-columns:repeat(2,1fr)}}
+@media(min-width:900px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:var(--surface);padding:22px}
+.stat .lbl{font-size:12px;color:var(--dim);letter-spacing:.04em;margin-bottom:7px}
+.stat .val{
+  font-size:25px;font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  font-family:"Instrument Serif",serif;line-height:1.1;
+}
+.addrs{padding:20px 22px;border-top:1px solid var(--line);display:grid;gap:9px}
+.addr{display:flex;gap:10px;align-items:baseline;font-size:12.5px;flex-wrap:wrap}
+.addr span{color:var(--dim);min-width:92px}
+.addr a{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--muted);word-break:break-all;text-decoration:none;border-bottom:1px solid var(--line-strong)}
+.addr a:hover{color:var(--text)}
+
+/* ── disclosure ──────────────────────────────────────────────── */
+.note{
+  border:1px solid var(--line);border-left:2px solid var(--line-strong);
+  border-radius:var(--radius);background:var(--surface-2);
+  padding:26px 24px;margin-top:36px;
+}
+.note h3{font-size:20px;margin-bottom:12px}
+.note ul{margin:0;padding-left:20px;color:var(--muted);font-size:15px;line-height:1.7}
+.note li{margin-bottom:7px}
+.note li:last-child{margin-bottom:0}
+.note b{color:var(--text);font-weight:500}
+
+/* ── closing ─────────────────────────────────────────────────── */
+.close{text-align:center;padding:78px 0 86px}
+.close h2{font-size:clamp(30px,5.4vw,50px);letter-spacing:-.018em}
+.close p{margin:18px auto 0;max-width:46ch;color:var(--muted)}
+
+footer{border-top:1px solid var(--line);padding:34px 0 46px;font-size:13.5px;color:var(--dim)}
+.footin{display:flex;flex-wrap:wrap;gap:18px 28px;align-items:center}
+footer a{color:var(--muted);text-decoration:none}
+footer a:hover{color:var(--text)}
+/* flex:0 0 100%, not width:100% -- a flex item shrinks by default, so the
+   disclaimer sat beside the links instead of on its own line. */
+.footnote{flex:0 0 100%;margin-top:6px;line-height:1.6;max-width:72ch}
+</style>
+</head>
+<body>
+<script>
+/* Set before first paint so nothing flashes. Gated on IntersectionObserver:
+   without it the reveal never hides anything in the first place. */
+if("IntersectionObserver" in window &&
+   !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)){
+  document.documentElement.className += " reveal";
+}
+</script>
+
+<nav>
+  <div class="wrap navin">
+    <a class="brand" href="#top" aria-label="Thaler home">
+      <svg viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#0D1014"/><g fill="#D7DBE0"><circle cx="100" cy="100" r="94" fill="none" stroke="#D7DBE0" stroke-width="5"/><circle cx="100" cy="100" r="82.5" fill="none" stroke="#D7DBE0" stroke-width="7" stroke-dasharray="2 5.1995"/><polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/><rect x="84" y="80" width="12" height="68"/><rect x="104" y="80" width="12" height="68"/></g></svg>
+      <b>Thaler</b>
+    </a>
+    <div class="navlinks">
+      <a href="#how">How it works</a>
+      <a href="#why">Why it exists</a>
+      <a href="#different">What's different</a>
+      <a href="#onchain">On chain</a>
+    </div>
+    <span class="pill" id="nav-pill" aria-live="polite"><span class="dot" aria-hidden="true"></span><span id="nav-pill-txt">PLS —</span></span>
+    <a class="btn btn-primary navcta" href="app/">Open a vault</a>
+  </div>
+</nav>
+
+<header id="top">
+  <div class="glow"></div>
+  <!-- A guilloche rosette: the lathe engraving on banknotes and share
+       certificates. Drawn from a hypotrochoid at load, so it costs no bytes,
+       and turned very slowly. It is the one hero graphic that belongs to this
+       subject rather than to crypto generally. -->
+  <svg class="guilloche" id="guilloche" viewBox="-260 -260 520 520" aria-hidden="true" focusable="false"></svg>
+  <div class="wrap hero">
+    <div class="coinwrap">
+    <svg class="coin" viewBox="0 0 200 200" role="img" aria-label="Thaler">
+      <circle cx="100" cy="100" r="100" fill="#0D1014"/>
+      <g fill="#D7DBE0">
+        <circle cx="100" cy="100" r="94" fill="none" stroke="#D7DBE0" stroke-width="5"/>
+        <circle cx="100" cy="100" r="82.5" fill="none" stroke="#D7DBE0" stroke-width="7" stroke-dasharray="2 5.1995"/>
+        <polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/>
+        <rect x="84" y="80" width="12" height="68"/>
+        <rect x="104" y="80" width="12" height="68"/>
+      </g>
+    </svg>
+    <i class="shine" aria-hidden="true"></i>
+    </div>
+    <h1>A dollar you<br><em>mint yourself.</em></h1>
+    <p class="lede">
+      Thaler is a dollar-denominated coin you borrow into existence against PLS
+      you already own. There is no issuer to trust, no company holding reserves,
+      and no switch anybody can throw to stop you spending it.
+    </p>
+    <div class="ctas">
+      <a class="btn btn-primary btn-lg" href="app/">Open a vault</a>
+      <a class="btn btn-ghost btn-lg" href="#how">See how it works</a>
+    </div>
+    <div class="ticker">
+      <span class="dot" aria-hidden="true"></span>
+      <span>Live on PulseChain · contracts verified · <span id="t-price">reading the chain…</span></span>
+    </div>
+  </div>
+  <div class="reed"></div>
+  <!-- Every protocol in this category runs a four-stat bar high on the page.
+       Thaler cannot run one on TVL, so it runs one on the things it actually
+       wins: price, cost, what nobody can do to you, and how hard it is tested. -->
+  <div class="wrap">
+    <div class="proof r">
+      <div class="pstat"><div class="pv">$5</div><div class="pl">Smallest loan you can open</div></div>
+      <div class="pstat"><div class="pv">1%</div><div class="pl">A year, and nothing else</div></div>
+      <div class="pstat"><div class="pv">0</div><div class="pl">Ways to pause, freeze or seize</div></div>
+      <div class="pstat"><div class="pv">481</div><div class="pl">Tests, some against live chain state</div></div>
+    </div>
+  </div>
+</header>
+
+<section id="how">
+  <div class="wrap">
+    <div class="eyebrow r">How it works</div>
+    <h2 class="h2 r">Three steps, and you keep the keys to all of them.</h2>
+    <p class="sub">
+      A vault is yours alone. Nobody else can move what is in it, close it, or
+      stop you opening one — the rules are fixed in the contract and the contract
+      cannot be upgraded.
+    </p>
+    <div class="steps r">
+      <div class="step">
+        <div class="n">1</div>
+        <h3>Lock your PLS</h3>
+        <p>Deposit PLS into a vault only your wallet controls. It never leaves the contract, and it is never lent to anyone.</p>
+      </div>
+      <div class="step">
+        <div class="n">2</div>
+        <h3>Mint THLR</h3>
+        <p>Borrow up to two thirds of what your collateral is worth. THLR is a token that targets one dollar and is redeemable against the collateral behind it.</p>
+      </div>
+      <div class="step">
+        <div class="n">3</div>
+        <h3>Repay whenever</h3>
+        <p>Pay the THLR back and take your PLS out. Interest is 1% a year, charged by the second. There is no origination fee and no exit fee.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="why">
+  <div class="wrap narrow">
+    <div class="eyebrow r">Why it exists</div>
+    <h2 class="h2 r">The original thaler was silver, and nobody needed permission to spend it.</h2>
+    <p class="sub">
+      A sixteenth-century coin minted in Joachimsthal spread across Europe and
+      gave English the word <em>dollar</em>. It worked because the metal was the
+      guarantee. You did not have to trust the person who handed it to you, and
+      no authority could decide, afterwards, that your coin no longer counted.
+    </p>
+    <p class="sub" style="margin-top:20px">
+      Almost every dollar on a blockchain today has gone the other way. The ones
+      with the deepest liquidity are issued by companies that hold the reserves,
+      publish an attestation, and keep a function that can freeze any balance on
+      request. That is a reasonable trade for some people. It is not the only one
+      that should be available.
+    </p>
+    <p class="sub" style="margin-top:20px">
+      Thaler is the other trade. The collateral is PLS, held in a contract that
+      nobody administers. There is no reserve account, no attestation to believe
+      and no address that can be blocked. The cost is that you have to
+      overcollateralise, and that the coin is only ever worth what the collateral
+      behind it is worth.
+    </p>
+  </div>
+</section>
+
+<div class="reed"></div>
+
+<section id="different">
+  <div class="wrap">
+    <div class="eyebrow r">What's different</div>
+    <h2 class="h2 r">Six decisions that set it apart from the usual design.</h2>
+    <p class="sub">
+      Most PLS-backed lending protocols descend from the same 2021 architecture.
+      Thaler keeps the parts that worked and changes six that did not.
+    </p>
+    <!-- The category renders this comparison as a table or a chart, never as
+         prose. Liquity puts a rate table in its hero; Ethena draws bars. -->
+    <div class="cmp-wrap r">
+      <table class="cmp">
+        <thead>
+          <tr><th scope="col"></th><th scope="col">Thaler</th><th scope="col">The usual design</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Smallest loan</th><td class="good">$5</td><td>About $2,000</td></tr>
+          <tr><th scope="row">What borrowing costs</th><td class="good">1% a year, by the second</td><td>0.5–5% up front, whatever the term</td></tr>
+          <tr><th scope="row">Held back from every borrower</th><td class="good">Nothing</td><td>A few hundred dollars, until you close</td></tr>
+          <tr><th scope="row">Can a solvent vault be force-closed?</th><td class="good">Never</td><td>Yes, if the system falls under 150%</td></tr>
+          <tr><th scope="row">Liquidation bonus</th><td class="good">2% rising to 5% over 3 hours</td><td>Flat, from the first block</td></tr>
+          <tr><th scope="row">Price feed</th><td class="good">Median of five pools, 3%/30min cap</td><td>One feed and a fallback</td></tr>
+          <tr><th scope="row">Can the code be upgraded?</th><td>No</td><td>No</td></tr>
+          <tr><th scope="row">Third-party audit</th><td class="bad">Not yet</td><td class="good">Usually yes</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sub" style="margin-top:22px">
+      The last two rows are not in Thaler's favour and are here for the same
+      reason as the rest: so you can check them.
+    </p>
+    <div class="diffs r">
+      <div class="diff">
+        <span class="k">$5</span>
+        <h3>A loan you can actually afford to open</h3>
+        <p>The usual design sets a floor near two thousand dollars and withholds a few hundred more from every borrower to pay future liquidators. Thaler's minimum is five dollars and nothing is withheld.</p>
+      </div>
+      <div class="diff">
+        <span class="k">No recovery mode</span>
+        <h3>Your vault is judged on your vault</h3>
+        <p>Elsewhere, if the system as a whole drops below a threshold, positions that are perfectly solvent get force-closed for being below average. Thaler has no system-wide trigger. If you are above the line, you are safe.</p>
+      </div>
+      <div class="diff">
+        <span class="k">1% / yr</span>
+        <h3>Priced by time, not by a toll at the door</h3>
+        <p>A one-off borrowing fee punishes short loans and earns the protocol nothing afterwards. Interest accrues by the second, costs almost nothing for a brief loan, and keeps funding the pool that absorbs liquidations.</p>
+      </div>
+      <div class="diff">
+        <span class="k">2 → 5%</span>
+        <h3>A liquidation bonus that has to be earned</h3>
+        <p>The reward for liquidating starts at 2% and matures to 5% over three hours. A momentary wick does not hand anyone a full bonus, and a borrower who tops up in time pays nothing.</p>
+      </div>
+      <div class="diff">
+        <span class="k">5 pools</span>
+        <h3>A price that is hard to push</h3>
+        <p>The oracle takes the median of five liquidity pools, not one, and can only move three percent every thirty minutes. Moving the price enough to matter means moving five markets and waiting.</p>
+      </div>
+      <div class="diff">
+        <span class="k">0 keys</span>
+        <h3>No pause, no blacklist, no proxy</h3>
+        <p>There is no function to halt the system, freeze an address, or replace the code. That is not the same as there being no keys at all — what remains is listed below, in full, with the dates it expires.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="onchain">
+  <div class="wrap">
+    <div class="eyebrow r">On chain</div>
+    <h2 class="h2 r">Everything above is checkable right now.</h2>
+    <p class="sub">
+      These figures are read from PulseChain in your browser when this page
+      loads. Thaler was deployed in December 2026 and is early — the numbers are
+      small and shown exactly as they are.
+    </p>
+
+    <div class="live r">
+      <div class="livehead">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="live-status">Reading PulseChain…</span>
+      </div>
+      <div class="stats">
+        <div class="stat"><div class="lbl">THLR in circulation</div><div class="val" id="s-supply">—</div></div>
+        <div class="stat"><div class="lbl">PLS locked as collateral</div><div class="val" id="s-coll">—</div></div>
+        <div class="stat"><div class="lbl">System collateral ratio</div><div class="val" id="s-ratio">—</div></div>
+        <div class="stat"><div class="lbl">PLS price, from the oracle</div><div class="val" id="s-price">—</div></div>
+      </div>
+      <div class="addrs">
+        <div class="addr"><span>THLR token</span><a href="https://scan.pulsechain.com/address/0x42120CaeAeB97FF51A43d9d94f907b2305D18985" target="_blank" rel="noopener">0x42120CaeAeB97FF51A43d9d94f907b2305D18985</a></div>
+        <div class="addr"><span>Vault</span><a href="https://scan.pulsechain.com/address/0xdb6F36dA27483D9DC572c7B4904456b482ae200f" target="_blank" rel="noopener">0xdb6F36dA27483D9DC572c7B4904456b482ae200f</a></div>
+        <div class="addr"><span>Oracle</span><a href="https://scan.pulsechain.com/address/0x2d90F379CF56897E8CA2E4e67A4F5c872F03610a" target="_blank" rel="noopener">0x2d90F379CF56897E8CA2E4e67A4F5c872F03610a</a></div>
+        <div class="addr"><span>Source</span><a href="https://github.com/ELITEv5/Thaler" target="_blank" rel="noopener">github.com/ELITEv5/Thaler</a></div>
+      </div>
+    </div>
+
+    <div class="note r">
+      <h3>What can still be changed, and by whom</h3>
+      <ul>
+        <li><b>The code cannot be changed at all.</b> There is no proxy, no upgrade path, no pause and no blacklist. Nobody can stop a repayment, a withdrawal or a redemption.</li>
+        <li><b>The token's link to the vault is permanent.</b> It was fixed the moment the first THLR was minted and cannot be repointed by anyone, including the deployer.</li>
+        <li><b>The oracle can still be repointed</b> at a different vault, behind a seven-day timelock, until <b>March 2027</b>. The vault's own price source is fixed in its code and is not affected.</li>
+        <li><b>The debt ceiling can still be raised or lowered</b> by the deployer until <b>December 2027</b>. It governs how much THLR can exist in total — not your vault, your collateral or your ability to repay.</li>
+        <li><b>There has been no third-party audit.</b> The contracts carry 481 tests, including tests that run against live PulseChain state, and have been through thirteen rounds of adversarial review. That is not the same as an audit and should not be read as one.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<div class="reed"></div>
+
+<section class="close">
+  <div class="wrap">
+    <h2>Mint your first thaler.</h2>
+    <p>Connect a wallet, lock some PLS, and borrow against it. Five dollars is enough to try it.</p>
+    <div class="ctas">
+      <a class="btn btn-primary btn-lg" href="app/">Open a vault</a>
+      <a class="btn btn-ghost btn-lg" href="https://github.com/ELITEv5/Thaler" target="_blank" rel="noopener">Read the contracts</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap footin">
+    <a class="brand" href="#top" style="gap:8px">
+      <svg viewBox="0 0 200 200" style="width:20px;height:20px;border-radius:50%" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#0D1014"/><g fill="#D7DBE0"><circle cx="100" cy="100" r="94" fill="none" stroke="#D7DBE0" stroke-width="5"/><circle cx="100" cy="100" r="82.5" fill="none" stroke="#D7DBE0" stroke-width="7" stroke-dasharray="2 5.1995"/><polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/><rect x="84" y="80" width="12" height="68"/><rect x="104" y="80" width="12" height="68"/></g></svg>
+      <span style="font-family:'Instrument Serif',serif;font-size:16px">Thaler</span>
+    </a>
+    <a href="app/">Open a vault</a>
+    <a href="https://github.com/ELITEv5/Thaler" target="_blank" rel="noopener">Source</a>
+    <a href="https://scan.pulsechain.com/address/0x42120CaeAeB97FF51A43d9d94f907b2305D18985" target="_blank" rel="noopener">Explorer</a>
+    <p class="footnote">
+      Thaler is experimental software with no third-party audit. Borrowing
+      against a volatile asset can cost you your collateral: if PLS falls far
+      enough, your vault can be liquidated and you will not get it back. Nothing
+      here is financial advice, and no part of this project is affiliated with
+      any other protocol using a similar name.
+    </p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  // Tried in order; the first to answer wins. publicnode runs two of these,
+  // so it is two independent operators, not three. A Thaler-operated
+  // endpoint belongs at the top of this list once there is one.
+  var RPCS=["https://rpc.pulsechain.com",
+            "https://pulsechain-rpc.publicnode.com",
+            "https://pulsechain.publicnode.com"];
+  var THLR="0x42120CaeAeB97FF51A43d9d94f907b2305D18985",
+      VAULT="0xdb6F36dA27483D9DC572c7B4904456b482ae200f",
+      ORACLE="0x2d90F379CF56897E8CA2E4e67A4F5c872F03610a";
+  var SIG={supply:"0x18160ddd",coll:"0x4ac8eb5f",debt:"0xfc7b9c18",peek:"0x2126e2e6"};
+  var WAD=1000000000000000000n;
+
+  function call(rpc,to,data,id){
+    return fetch(rpc,{method:"POST",headers:{"content-type":"application/json"},
+      body:JSON.stringify({jsonrpc:"2.0",id:id,method:"eth_call",params:[{to:to,data:data},"latest"]})
+    }).then(function(r){return r.json()}).then(function(j){
+      if(!j||!j.result||j.result==="0x") throw new Error("empty");
+      return j.result;
+    });
+  }
+  function word(hex,i){ return BigInt("0x"+hex.slice(2+i*64,2+(i+1)*64)); }
+
+  // Fixed-point to a readable string, without floating point.
+  function fmt(v,dp,places){
+    var neg=v<0n; if(neg)v=-v;
+    var s=v.toString().padStart(dp+1,"0");
+    var whole=s.slice(0,s.length-dp), frac=s.slice(s.length-dp);
+    whole=whole.replace(/\B(?=(\d{3})+(?!\d))/g,",");
+    frac=places>0?"."+frac.slice(0,places):"";
+    return (neg?"-":"")+whole+frac;
+  }
+  function compact(v,dp){
+    var units=[[1000000000n,"bn"],[1000000n,"M"],[1000n,"k"]];
+    var whole=v/(10n**BigInt(dp));
+    for(var i=0;i<units.length;i++){
+      if(whole>=units[i][0]){
+        var scaled=(v*100n)/(units[i][0]*(10n**BigInt(dp)));
+        return (Number(scaled)/100).toFixed(2)+units[i][1];
+      }
+    }
+    return fmt(v,dp,2);
+  }
+  // Significant-figure price, e.g. $0.000005036
+  function price(v){
+    var s=v.toString().padStart(19,"0");
+    var frac=s.slice(s.length-18);
+    var lead=0; while(lead<frac.length&&frac[lead]==="0")lead++;
+    return "$"+s.slice(0,s.length-18)+"."+frac.slice(0,Math.min(18,lead+4)).replace(/0+$/,"");
+  }
+
+  function set(id,txt){var e=document.getElementById(id); if(e)e.textContent=txt;}
+
+  function load(idx){
+    if(idx>=RPCS.length){
+      set("live-status","Could not reach a PulseChain node — the figures are on the explorer.");
+      set("t-price","deployed December 2026");
+      return;
+    }
+    var rpc=RPCS[idx];
+    Promise.all([
+      call(rpc,THLR,SIG.supply,1),
+      call(rpc,VAULT,SIG.coll,2),
+      call(rpc,VAULT,SIG.debt,3),
+      call(rpc,ORACLE,SIG.peek,4)
+    ]).then(function(r){
+      var supply=word(r[0],0), coll=word(r[1],0), debt=word(r[2],0), px=word(r[3],0);
+      set("s-supply",fmt(supply,18,2));
+      set("s-coll",compact(coll,18));
+      set("s-price",px>0n?price(px):"unavailable");
+      if(debt>0n&&px>0n){
+        var ratio=(coll*px*100n)/(WAD*debt);
+        set("s-ratio",ratio.toString()+"%");
+      } else {
+        set("s-ratio",debt===0n?"no debt":"—");
+      }
+      set("live-status","Read from PulseChain just now.");
+      if(px>0n){
+        set("t-price","no pause, no blacklist, no proxy");
+        set("nav-pill-txt","PLS "+price(px));
+      }
+    }).catch(function(){ load(idx+1); });
+  }
+  // ── the guilloche, drawn from a hypotrochoid ──────────────────────
+  // x = (R-r)cos t + d cos((R-r)/r t),  y = (R-r)sin t - d sin((R-r)/r t)
+  // The curve closes after r/gcd(R,r) turns, which is what makes a rosette.
+  function gcd(a,b){ while(b){ var t=b; b=a%b; a=t; } return a; }
+  function rosette(R,r,d,steps){
+    // 220 samples a turn generated 6,823 points and 96KB of path data in the
+    // DOM for a decorative element. These curves are smooth; 80 is plenty.
+    var turns=r/gcd(R,r), pts=[], n=steps||turns*80, k=(R-r)/r;
+    for(var i=0;i<=n;i++){
+      var t=(i/n)*turns*2*Math.PI;
+      pts.push(((R-r)*Math.cos(t)+d*Math.cos(k*t)).toFixed(2)+","+
+               ((R-r)*Math.sin(t)-d*Math.sin(k*t)).toFixed(2));
+    }
+    return "M"+pts.join("L")+"Z";
+  }
+  var g=document.getElementById("guilloche");
+  if(g){
+    // Three nested rosettes with different tooth counts, as a real lathe
+    // would cut them. Thin strokes, low opacity -- it should read as texture,
+    // never as a picture competing with the headline.
+    // Open rosettes, not fine ones. The first pass used 29 and 37 teeth and
+    // the curve read as noise rather than as engraving; a lathe cut this
+    // fine would be invisible at screen size too.
+    [[230,13,104,.95],[186,11,78,.70],[138,7,52,.5]].forEach(function(p){
+      var el=document.createElementNS("http://www.w3.org/2000/svg","path");
+      el.setAttribute("d",rosette(p[0],p[1],p[2]));
+      el.setAttribute("stroke-width","0.6");
+      el.setAttribute("opacity",String(p[3]));
+      el.setAttribute("vector-effect","non-scaling-stroke");
+      g.appendChild(el);
+    });
+  }
+
+  // ── reveal on scroll ──────────────────────────────────────────────
+  var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var targets=document.querySelectorAll(".r");
+  if(reduce||!("IntersectionObserver" in window)){
+    [].forEach.call(targets,function(e){e.classList.add("in")});
+  } else {
+    var io=new IntersectionObserver(function(es){
+      es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add("in"); io.unobserve(e.target); } });
+    },{rootMargin:"0px 0px -8% 0px",threshold:.08});
+    [].forEach.call(targets,function(e){io.observe(e)});
+    // Anything already on screen at load reveals immediately.
+    setTimeout(function(){
+      [].forEach.call(targets,function(e){
+        if(e.getBoundingClientRect().top < innerHeight) e.classList.add("in");
+      });
+    },60);
+    // Backstop. If the observer never fires -- an offscreen frame, a
+    // prerender, a browser quirk -- the page must not stay blank. 4s was the
+    // first value and is far too long to show nobody anything; 1.2s is past
+    // a normal reveal and still well inside the time anyone would wait.
+    setTimeout(function(){
+      [].forEach.call(targets,function(e){e.classList.add("in")});
+    },1200);
+  }
+
+  if(window.BigInt&&window.fetch) load(0);
+  else { set("live-status","This browser cannot read the chain — see the explorer links below."); }
+})();
+</script>
+</body>
+</html>

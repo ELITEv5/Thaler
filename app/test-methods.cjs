@@ -191,7 +191,14 @@ const VAULT=ABI.vault, ORACLE=ABI.oracle, LENS=ABI.lens;
   // it costs one eth_call. Asserting merely "it reverts" would pass on
   // VaultIsSafe and prove nothing, so the error is named.
   if(tdebt>0n){
-   const over=await sim("liquidate debt+1 (must be InvalidAmount)",V,"liquidate",[target,tdebt+1n,Z,Z]);
+   // DEBT + 1 WEI IS A RACE, NOT A TEST. liquidate() calls realizeInterest()
+   // before reading debtOf(user), so the debt at execution is larger than the
+   // tdebt read a moment earlier. The instant a single wei of interest
+   // accrues in that gap, tdebt+1 is no longer above the debt, _checkPartial
+   // passes, and the call falls through to VaultIsSafe -- which is what this
+   // assertion started reporting once PLS rose and the vault was safe again.
+   // Overshoot by an amount no accrual can swallow.
+   const over=await sim("liquidate debt x2 (must be InvalidAmount)",V,"liquidate",[target,tdebt*2n+U,Z,Z]);
    if(over[1]!=="InvalidAmount"){ bad++; over[1]=over[1]+" <- WANT InvalidAmount"; }
    else over[1]="InvalidAmount \u2014 an overshoot is refused, as the page now assumes";
    rows.push(over);

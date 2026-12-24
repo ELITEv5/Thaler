@@ -4,37 +4,78 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Thaler</title>
+<!-- Inlined rather than linked to ../brand/, so the app directory stays
+     self-contained however it is pinned. -->
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20200%20200%22%3E%3Ccircle%20cx%3D%22100%22%20cy%3D%22100%22%20r%3D%22100%22%20fill%3D%22%230D1014%22%2F%3E%3Cg%20fill%3D%22%23D7DBE0%22%3E%3Ccircle%20cx%3D%22100%22%20cy%3D%22100%22%20r%3D%2294%22%20fill%3D%22none%22%20stroke%3D%22%23D7DBE0%22%20stroke-width%3D%225%22%2F%3E%3Ccircle%20cx%3D%22100%22%20cy%3D%22100%22%20r%3D%2282.50%22%20fill%3D%22none%22%20stroke%3D%22%23D7DBE0%22%20stroke-width%3D%227%22%20stroke-dasharray%3D%222.00%205.1995%22%2F%3E%3Cpolygon%20points%3D%2256%2C58%2090%2C58%20100%2C70%20110%2C58%20144%2C58%20144%2C80%2056%2C80%22%2F%3E%3Crect%20x%3D%2284%22%20y%3D%2280%22%20width%3D%2212%22%20height%3D%2268%22%2F%3E%3Crect%20x%3D%22104%22%20y%3D%2280%22%20width%3D%2212%22%20height%3D%2268%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E">
 <meta name="description" content="Borrow a dollar-denominated stablecoin against your PLS. No pause, no blacklist, no upgrade path, no proxy.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
+/* ── Instrument Serif, served from this directory ─────────────────────
+   Was loaded from fonts.googleapis.com, which told Google the IP of
+   every visitor and left the IPFS copy depending on a Google server
+   being reachable. 52KB of woff2 removes both problems. Inter and
+   JetBrains Mono are gone in favour of the system stacks, so this is
+   now the only webfont on the page. */
+@font-face{font-family:'Instrument Serif';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/instrument-serif-regular-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Instrument Serif';font-style:normal;font-weight:400;font-display:swap;src:url(fonts/instrument-serif-regular-latinext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:'Instrument Serif';font-style:italic;font-weight:400;font-display:swap;src:url(fonts/instrument-serif-italic-latin.woff2) format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:'Instrument Serif';font-style:italic;font-weight:400;font-display:swap;src:url(fonts/instrument-serif-italic-latinext.woff2) format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+
 :root{
-  --bg:#0B0E12; --panel:#13171D; --panel-2:#181D25; --line:#222A34; --line-2:#2F3945;
-  --ink:#E4E8ED; --ink-dim:#929BA6; --ink-faint:#626B76;
+  /* Bare `font: 500 14px/1 Inter` has no fallback: if Google Fonts cannot
+     be reached -- an IPFS gateway CSP, offline, or Google blocked where the
+     visitor is -- those elements render in the browser default serif. Every
+     declaration now carries the full stack. */
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,sans-serif;
+  /* Brand tokens, matched to the landing page. LIGHT IS THE DESIGN; dark is
+     an explicit opt-in, never served from prefers-color-scheme, so a visitor
+     whose system is dark still sees the brand. */
+  --bg:#EDEFF2; --panel:#FFFFFF; --panel-2:#F7F8FA;
+  --line:rgba(13,16,20,.11); --line-2:rgba(13,16,20,.22);
+  --edge:rgba(255,255,255,.9);
+  --ink:#0D1014; --ink-dim:#5A6470; --ink-faint:#5F6874;
+  /* The old #4FB477 / #D9A441 / #D4635C were tuned for a dark panel and
+     measure 2.58, 2.25 and 3.66 to 1 on white -- all below AA. These pass
+     on both the panel and the paper. */
+  --ok:#17704A; --warn:#8A5A06; --bad:#B3362D;
+  --ok-a:rgba(23,112,74,.09); --warn-a:rgba(138,90,6,.09); --bad-a:rgba(179,54,45,.08);
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --display:"Instrument Serif",Georgia,"Times New Roman",serif;
+  --hdr-bg:rgba(237,239,242,.88);
+}
+:root[data-theme="dark"]{
+  --bg:#08090C; --panel:#13181F; --panel-2:#1A212A;
+  --line:rgba(215,219,224,.13); --line-2:rgba(215,219,224,.26);
+  --edge:rgba(215,219,224,.07);
+  --ink:#D7DBE0; --ink-dim:#8792A0; --ink-faint:#7E8896;
   --ok:#4FB477; --warn:#D9A441; --bad:#D4635C;
-  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --ok-a:rgba(79,180,119,.10); --warn-a:rgba(217,164,65,.10); --bad-a:rgba(212,99,92,.10);
+  --hdr-bg:rgba(8,9,12,.88);
 }
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--ink);font:400 15px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;padding-bottom:70px}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,sans-serif;-webkit-font-smoothing:antialiased;padding-bottom:70px}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .wrap{max-width:1120px;margin:0 auto;padding:0 18px}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
-header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(11,14,18,.9);backdrop-filter:blur(14px);z-index:60}
+header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--hdr-bg);backdrop-filter:saturate(140%) blur(14px);-webkit-backdrop-filter:saturate(140%) blur(14px);z-index:60}
 .hdr{display:flex;align-items:center;gap:14px;height:64px}
-.mark{width:30px;height:30px;flex:none}
-.brand{font-weight:600;font-size:16px;letter-spacing:.01em}
-.brand small{color:var(--ink-faint);font-weight:400;margin-left:8px;letter-spacing:.08em;font-size:10.5px}
+.mark{width:30px;height:30px;flex:none;border-radius:50%}
+/* The milled edge of a coin, the same rule the landing page uses. */
+.reed{height:9px;background-image:repeating-linear-gradient(90deg,var(--line-2) 0 1px,transparent 1px 6px);opacity:.8;
+  mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent)}
+.brand{font:400 21px/1 var(--display);letter-spacing:.01em;text-decoration:none;color:inherit;display:flex;align-items:baseline;gap:8px}
+.brand small{color:var(--ink-faint);font-family:var(--sans);font-weight:400;margin-left:0;letter-spacing:.08em;font-size:10.5px}
 .spacer{flex:1}
-.pill{font:500 12px/1 Inter;padding:7px 11px;border:1px solid var(--line-2);border-radius:999px;color:var(--ink-dim);display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.pill{font:500 12px/1 var(--sans);padding:7px 11px;border:1px solid var(--line-2);border-radius:999px;color:var(--ink-dim);display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--ink-faint)}
 .dot.live{background:var(--ok)} .dot.bad{background:var(--bad)}
-.btn{font:500 14px/1 Inter;padding:11px 16px;border-radius:10px;border:1px solid var(--line-2);background:var(--panel-2);transition:.15s}
-.btn:hover:not(:disabled){border-color:#3F4B58;background:#1E242D}
+.btn{font:500 14px/1 var(--sans);padding:11px 16px;border-radius:999px;border:1px solid var(--line-2);background:var(--panel);transition:.15s;box-shadow:inset 0 1px 0 var(--edge)}
+.btn:hover:not(:disabled){border-color:var(--ink-dim);background:var(--panel-2)}
 .btn:disabled{opacity:.4;cursor:not-allowed}
-.btn.primary{background:var(--ink);color:#0B0E12;border-color:var(--ink);font-weight:650}
-.btn.primary:hover:not(:disabled){background:#fff}
+.btn.primary{background:var(--ink);color:var(--panel);border-color:var(--ink);font-weight:600;box-shadow:none}
+.btn.primary:hover:not(:disabled){opacity:.87;background:var(--ink);border-color:var(--ink)}
 .btn.sm{padding:7px 12px;font-size:12.5px}
-.btn.lg{padding:15px;font-size:15px;width:100%}
+.btn.lg{padding:15px;font-size:15px;width:100%;border-radius:12px}
 .grid{display:grid;gap:16px;margin-top:20px}
 /* Grid and flex children default to min-width:auto, so they refuse to shrink
    below their content's min-content width and force the whole page to scroll
@@ -48,63 +89,134 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba
 .row .v,.row .num{margin-left:auto;text-align:right}
 .strip{row-gap:12px}
 @media(min-width:940px){.grid.two{grid-template-columns:1fr 1fr}.grid.side{grid-template-columns:1.25fr .75fr}}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px}
-.card h2{font:600 11.5px/1 Inter;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px;box-shadow:inset 0 1px 0 var(--edge)}
+.card h2{font:600 11.5px/1 var(--sans);letter-spacing:.13em;text-transform:uppercase;color:var(--ink-faint);margin-bottom:18px}
 .row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0}
 .row+.row{border-top:1px solid var(--line)}
 .row .k{color:var(--ink-dim);font-size:13.5px}
 .row .v{font-size:14px}
 .hint{color:var(--ink-faint);font-size:12.5px;line-height:1.6}
+.hint code{font-family:var(--mono);font-size:11.5px}
 .lead{color:var(--ink-dim);font-size:13.5px;line-height:1.55;margin-bottom:14px}
 .strip{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px;padding:16px 0 0}
 .px{display:flex;align-items:baseline;gap:9px}
 .px b{font:500 23px/1 var(--mono);letter-spacing:-.02em}
 .px span{color:var(--ink-faint);font-size:12.5px}
-.ratio{font:500 46px/1 var(--mono);letter-spacing:-.03em}
+/* The health figure is the one number the whole app is about, and it stands
+   alone rather than in a column, so it carries the brand's serif. Everything
+   that sits in a column or an input stays tabular mono. */
+.ratio{font:400 52px/1 var(--display);letter-spacing:-.02em}
 .ratio.ok{color:var(--ok)}.ratio.warn{color:var(--warn)}.ratio.bad{color:var(--bad)}
-.ratio small{font-size:18px;color:var(--ink-faint);margin-left:2px}
+.ratio small{font-size:20px;color:var(--ink-faint);margin-left:2px}
+/* ── the verdict block: one word, one number, one sentence ────
+   The order is deliberate. A newcomer reads the word, understands it, and
+   only then needs the number; the ratio that used to sit here is now
+   supporting detail in .vmeta. */
+/* ── the wallet picker ───────────────────────────────────────── */
+.sheetwrap{position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;
+  background:rgba(13,16,20,.42);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px);padding:16px;
+  animation:fade .18s ease}
+:root[data-theme="dark"] .sheetwrap{background:rgba(0,0,0,.6)}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.sheet{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;
+  width:100%;max-width:380px;box-shadow:var(--shadow);animation:pop .2s cubic-bezier(.22,.61,.36,1)}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.sheet h3{font:400 24px/1.1 var(--display);margin-bottom:6px}
+.wrow{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;margin-bottom:8px;
+  border:1px solid var(--line-2);border-radius:11px;background:var(--panel);
+  font:500 14.5px/1 var(--sans);text-align:left;transition:.15s}
+.wrow:hover{border-color:var(--ink);background:var(--panel-2)}
+.wrow img{border-radius:7px;flex:none}
+.wdot{width:26px;height:26px;border-radius:7px;background:var(--line-2);flex:none}
+@media(max-width:560px){
+  .sheetwrap{align-items:flex-end;padding:0}
+  .sheet{max-width:none;border-radius:16px 16px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+  @keyframes pop{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+}
+.verdict{margin:2px 0 22px}
+.vhead{display:flex;align-items:center;gap:10px}
+/* A filled dot carries the state before a word is read, and keeps carrying
+   it for anyone who cannot separate the three colours. */
+.vdot{width:11px;height:11px;border-radius:50%;background:var(--ink-faint);flex:none;box-shadow:0 0 0 4px var(--line)}
+.vdot.ok{background:var(--ok);box-shadow:0 0 0 4px var(--ok-a)}
+.vdot.warn{background:var(--warn);box-shadow:0 0 0 4px var(--warn-a)}
+.vdot.bad{background:var(--bad);box-shadow:0 0 0 4px var(--bad-a)}
+.vstate{font:400 34px/1.05 var(--display);letter-spacing:-.01em;color:var(--ink)}
+.vstate.ok{color:var(--ok)} .vstate.warn{color:var(--warn)} .vstate.bad{color:var(--bad)}
+.vact{font:500 14.5px/1.45 var(--sans);color:var(--ink);margin-top:9px}
+.vact.warn{color:var(--warn)} .vact.bad{color:var(--bad)}
+.vsub{color:var(--ink-dim);font-size:13.5px;line-height:1.55;margin-top:10px;max-width:46ch}
+
+/* ── the meter: where this vault sits between the two thresholds ─────
+   Zones are drawn to scale on a 110-320 axis, so 110 and 150 land where
+   the labels say they do rather than wherever a flex box put them. */
+.meter{margin-top:30px}   /* headroom for the marker's label */
+.mtrack{position:relative;height:9px;border-radius:99px;overflow:visible;display:flex;background:var(--line)}
+.mz{display:block;height:100%}
+.mz:first-child{border-radius:99px 0 0 99px}
+.mz:last-child{border-radius:0 99px 99px 0}
+.mz-bad{width:19.05%;background:var(--bad);opacity:.5}    /* 110-150 of 110-320 */
+.mz-warn{width:23.81%;background:var(--warn);opacity:.5}  /* 150-200 */
+.mz-ok{width:57.14%;background:var(--ok);opacity:.45}     /* 200-320 */
+.mmark{position:absolute;top:-5px;width:3px;height:19px;border-radius:2px;background:var(--ink);
+  transform:translateX(-1.5px);transition:left .45s cubic-bezier(.22,.61,.36,1)}
+.mmark em{position:absolute;top:-22px;left:50%;transform:translateX(-50%);
+  font:500 11.5px/1 var(--mono);color:var(--ink);white-space:nowrap}
+.mlab{display:flex;margin-top:13px;font:400 10.5px/1.35 var(--sans);color:var(--ink-faint)}
+.mlab span{flex:none;text-align:left}
+.mlab span:nth-child(1){width:19.05%}
+.mlab span:nth-child(2){width:23.81%}
+.mlab span:nth-child(3){width:28.57%}
+.mlab s{text-decoration:none;opacity:.75}
+@media(max-width:560px){.vstate{font-size:28px}.mlab{font-size:9.5px}}
+/* The collateral ratio keeps its colour and its element -- the JS still
+   writes `ratio ok|warn|bad` to it -- but it no longer shouts. */
+.vmeta .ratio{font-size:21px;line-height:1.1}
+.vmeta .hint{margin-top:3px}
+@media(max-width:560px){.vbig{font-size:44px}}
 .bar{height:6px;background:var(--line);border-radius:99px;overflow:hidden;margin:16px 0 8px;position:relative}
 .bar i{display:block;height:100%;border-radius:99px;transition:width .4s,background .3s}
 .bar u{position:absolute;top:-3px;width:1px;height:12px;background:var(--ink-faint);opacity:.6}
 .ticks{display:flex;justify-content:space-between;font:400 11px/1 var(--mono);color:var(--ink-faint)}
-.tabs{display:flex;gap:2px;background:var(--panel-2);padding:3px;border-radius:11px;margin-bottom:18px;overflow-x:auto}
-.tabs button{flex:1;padding:10px 8px;border-radius:8px;font:500 13px/1 Inter;color:var(--ink-dim);white-space:nowrap}
-.tabs button[aria-selected=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.tabs{display:flex;gap:2px;background:var(--panel-2);padding:3px;border-radius:11px;margin-bottom:18px;overflow-x:auto;border:1px solid var(--line)}
+.tabs button{flex:1;padding:10px 8px;border-radius:8px;font:500 13px/1 var(--sans);color:var(--ink-dim);white-space:nowrap}
+.tabs button[aria-selected=true]{background:var(--panel);color:var(--ink);box-shadow:0 1px 3px rgba(13,16,20,.10)}
+:root[data-theme="dark"] .tabs button[aria-selected=true]{box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .field{margin:16px 0}
 .field label{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px;color:var(--ink-dim);margin-bottom:8px}
 .field label b{color:var(--ink-dim);font-weight:400;font-family:var(--mono);cursor:pointer;font-size:11.5px;border-bottom:1px dashed var(--line-2)}
 .field label b:hover{color:var(--ink)}
-.inp{display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--line-2);border-radius:10px;padding:0 14px;transition:border-color .15s}
-.inp:focus-within{border-color:#4B5765}
-.inp.calc{background:var(--panel-2);border-style:dashed}
+.inp{display:flex;align-items:center;gap:8px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:10px;padding:0 14px;transition:border-color .15s}
+.inp:focus-within{border-color:var(--ink-dim);box-shadow:0 0 0 3px var(--line)}
+.inp.calc{background:var(--bg);border-style:dashed}
 .inp input{flex:1;background:none;border:none;outline:none;color:var(--ink);font:500 18px/1 var(--mono);padding:14px 0;min-width:0}
 .inp input[readonly]{color:var(--ink-dim)}
 .inp input::-webkit-outer-spin-button,.inp input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .inp input[type=number]{-moz-appearance:textfield}
-.inp span{color:var(--ink-faint);font:500 13px/1 Inter;flex:none}
+.inp span{color:var(--ink-faint);font:500 13px/1 var(--sans);flex:none}
 .seg{display:flex;gap:6px;margin:14px 0}
-.seg button{flex:1;padding:10px 4px;border:1px solid var(--line-2);border-radius:9px;background:var(--panel-2);font:500 12.5px/1.35 Inter;color:var(--ink-dim);text-align:center}
+.seg button{flex:1;padding:10px 4px;border:1px solid var(--line-2);border-radius:9px;background:var(--panel);font:500 12.5px/1.35 var(--sans);color:var(--ink-dim);text-align:center}
 .seg button em{display:block;font-style:normal;font-family:var(--mono);font-size:14px;color:var(--ink);margin-bottom:3px}
-.seg button[aria-pressed=true]{border-color:var(--ink-dim);background:#222932;color:var(--ink)}
+.seg button[aria-pressed=true]{border-color:var(--ink);background:var(--panel-2);color:var(--ink)}
 .out{background:var(--panel-2);border:1px solid var(--line);border-radius:11px;padding:14px 16px;margin:16px 0;font-size:13px}
 .out .row{padding:6px 0;border:none!important}
 .out .big{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line);margin-bottom:4px}
 .out .big .k{color:var(--ink-dim);font-size:13px}
 .out .big .v{font:500 20px/1 var(--mono)}
 .msg{border-radius:10px;padding:12px 14px;font-size:13px;line-height:1.55;margin:12px 0;border:1px solid}
-.msg.err{background:rgba(212,99,92,.08);border-color:rgba(212,99,92,.32);color:#EC9A94}
-.msg.ok{background:rgba(79,180,119,.08);border-color:rgba(79,180,119,.32);color:#84D0A1}
-.msg.warn{background:rgba(217,164,65,.08);border-color:rgba(217,164,65,.32);color:#E5BE78}
+.msg.err{background:var(--bad-a);border-color:var(--bad);color:var(--bad)}
+.msg.ok{background:var(--ok-a);border-color:var(--ok);color:var(--ok)}
+.msg.warn{background:var(--warn-a);border-color:var(--warn);color:var(--warn)}
 .msg.info{background:var(--panel-2);border-color:var(--line-2);color:var(--ink-dim)}
 .msg code{font-family:var(--mono);font-size:11.5px;word-break:break-all}
 .fix{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
-.fix div{flex:1;min-width:150px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.fix>div{flex:1;min-width:150px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .fix .t{font-size:11.5px;color:var(--ink-faint);margin-bottom:5px}
 .fix .n{font:500 16px/1 var(--mono)}
 @media(max-width:560px){
   .wrap{padding:0 14px}
   .card{padding:16px;border-radius:13px}
-  .ratio{font-size:38px}
+  .ratio{font-size:42px}
   .px b{font-size:19px}
   .tabs button{padding:9px 10px;font-size:12.5px}
   .tabs{overflow-x:auto;-webkit-overflow-scrolling:touch}
@@ -115,6 +227,20 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba
   .hdr{gap:9px}
   .btn{padding:10px 13px}
 }
+/* ── touch targets ───────────────────────────────────────────
+   Measured on the real page: 14 controls came out between 21 and 36px tall
+   on every phone width. Apple asks for 44pt, Google for 48dp, and this is
+   an app where a mis-tap spends money. Both the width query and the coarse
+   pointer query are here: the first catches phones, the second catches
+   tablets and touch laptops that are wider than 560px. */
+@media(max-width:560px),(pointer:coarse){
+  .btn,.tabs button,.seg button,.wrow,#connect,#poke{min-height:44px}
+  .inp{min-height:48px}
+  .brand{padding:8px 0;min-height:44px;align-items:center}
+  .field label b{padding:6px 0;display:inline-block}
+  .mark{width:34px;height:34px}
+  a.mark-link{min-height:44px;align-items:center}
+}
 @media(max-width:400px){
   /* The header is the last thing that overflows: the status pill plus a
      two-word button exceed 320px. The pill is decoration, the button is not. */
@@ -124,17 +250,17 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba
 }
 footer{margin-top:44px;padding-top:24px;border-top:1px solid var(--line);color:var(--ink-faint);font-size:12.5px;line-height:1.75}
 footer b{color:var(--ink-dim);font-weight:500}
-.addr{font-family:var(--mono);font-size:11px;color:#4D555E;word-break:break-all;margin-top:12px}
+.addr{font-family:var(--mono);font-size:11px;color:var(--ink-faint);opacity:.8;word-break:break-all;margin-top:12px}
 </style>
 </head>
 <body>
 <header><div class="wrap hdr">
- <svg class="mark" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#13171D"/><circle cx="100" cy="100" r="93" fill="none" stroke="#E4E8ED" stroke-width="5"/><g fill="#E4E8ED"><polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/><rect x="84" y="80" width="12" height="68"/><rect x="104" y="80" width="12" height="68"/></g></svg>
- <div class="brand">Thaler<small>THLR</small></div>
+ <a href="../" class="mark-link" aria-label="Thaler home" style="display:flex;flex:none"><svg class="mark" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#0D1014"/><g fill="#D7DBE0"><circle cx="100" cy="100" r="94" fill="none" stroke="#D7DBE0" stroke-width="5"/><circle cx="100" cy="100" r="82.5" fill="none" stroke="#D7DBE0" stroke-width="7" stroke-dasharray="2 5.1995"/><polygon points="56,58 90,58 100,70 110,58 144,58 144,80 56,80"/><rect x="84" y="80" width="12" height="68"/><rect x="104" y="80" width="12" height="68"/></g></svg></a>
+ <a class="brand" href="../">Thaler<small>THLR</small></a>
  <div class="spacer"></div>
  <div class="pill"><i class="dot" id="netdot"></i><span id="nettxt">read-only</span></div>
  <button class="btn" id="connect">Connect wallet</button>
-</div></header>
+</div><div class="reed"></div></header>
 <div class="wrap">
  <div class="strip">
   <div class="px"><b class="num" id="price">—</b><span>per PLS</span></div>
@@ -161,15 +287,40 @@ footer b{color:var(--ink-dim);font-weight:500}
    </div>
 
    <div id="pos" hidden>
+    <!-- "153%" was the biggest thing on this card and it tells a newcomer
+         nothing. The number a borrower can act on is how far PLS may fall
+         before they lose the collateral, which the health logic already
+         computed and then buried in a paragraph. Verdict first, that number
+         second, the ratio demoted to supporting detail. -->
+    <!-- A MINUS SIGN IS THE WRONG FIRST THING TO SEE. "\u221272%" was meant to
+         read as 72% of cushion and instead reads as a loss, which is exactly
+         backwards for the state it describes. The status leads now, the
+         action line says whether to do anything, the meter shows position
+         against the two thresholds that matter, and the prices are spelled
+         out in full so no percentage has to be decoded at all. -->
+    <div class="verdict">
+     <div class="vhead"><span class="vdot" id="v-dot"></span><span class="vstate" id="v-state">&mdash;</span></div>
+     <div class="vact" id="v-act">&nbsp;</div>
+     <div class="meter">
+      <div class="mtrack">
+       <i class="mz mz-bad"></i><i class="mz mz-warn"></i><i class="mz mz-ok"></i>
+       <b class="mmark" id="v-mark" style="left:0"><em id="v-markval">&mdash;</em></b>
+      </div>
+      <div class="mlab"><span>110%<br><s>liquidated</s></span><span>150%<br><s>floor</s></span><span>200%</span><span>300%+</span></div>
+     </div>
+     <div class="vsub" id="v-sub">&nbsp;</div>
+    </div>
     <div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap">
-     <div>
-      <div class="ratio" id="cr">—<small>%</small></div>
+     <!-- The meter marker already prints the ratio at the position it means,
+          so a second copy of it directly underneath was saying the same
+          number twice. Kept in the DOM because refresh() writes to both. -->
+     <div class="vmeta" style="display:none">
+      <div class="ratio" id="cr">&mdash;<small>%</small></div>
       <div class="hint" id="crlabel">collateral ratio</div>
      </div>
-     <div style="flex:1;min-width:220px">
-      <div class="bar"><i id="barfill" style="width:0"></i><u style="left:0"></u><u style="left:21%"></u></div>
-      <div class="ticks"><span>110% liquidated</span><span>150% floor</span><span>300%+</span></div>
-     </div>
+     <!-- the old unzoned bar lived here; the meter above replaces it, and
+          #barfill is kept hidden because refresh() still writes to it -->
+     <div style="display:none"><div class="bar"><i id="barfill" style="width:0"></i></div></div>
     </div>
 
     <div id="health" class="msg" hidden></div>
@@ -263,7 +414,7 @@ footer b{color:var(--ink-dim);font-weight:500}
 
   <div class="card">
    <h2>Stability Pool</h2>
-   <p class="lead">Deposit THLR to earn liquidation discounts and a share of interest. You are paid in PLS.</p>
+   <p class="lead">Your THLR is burned when a vault is liquidated and you receive its PLS <b>at a 2&ndash;5% discount to the market price</b>, plus a share of the interest every borrower pays. You are paid in PLS.</p>
    <div class="row"><span class="k">Your deposit</span><span class="v num" id="sp-mine">—</span></div>
    <div class="row"><span class="k">PLS you can claim</span><span class="v num" id="sp-gain">—</span></div>
    <div class="row"><span class="k">Pool size</span><span class="v num" id="sp-size">—</span></div>
@@ -297,6 +448,14 @@ footer b{color:var(--ink-dim);font-weight:500}
   <div class="card">
    <h2>Liquidate</h2>
    <p class="lead">Any vault under 110% may be closed by anyone, and the protocol pays a discount for doing it.</p>
+   <!-- A liquidator asks one question: is there money here right now, and
+        how much. The card stated the vault's ratio and left the reward to
+        be inferred from the prose. -->
+   <div class="verdict">
+    <div class="vhead"><span class="vdot" id="lq-dot"></span><span class="vstate" id="lq-head">&mdash;</span></div>
+    <div class="vact" id="lq-pay">&nbsp;</div>
+    <div class="vsub" id="lq-paysub">&nbsp;</div>
+   </div>
    <div class="row"><span class="k">Riskiest vault</span><span class="v num" id="lq-who">&mdash;</span></div>
    <div class="row"><span class="k">Its ratio</span><span class="v num" id="lq-ratio">&mdash;</span></div>
    <div class="row"><span class="k">Judged at</span><span class="v num" id="lq-px">&mdash;</span></div>
@@ -360,7 +519,20 @@ if(!window.ethers) document.write('<scr'+'ipt src="https://cdnjs.cloudflare.com/
 <script>
 (()=>{
 "use strict";
-const E=window.ethers, CHAIN=369n, CHAIN_HEX="0x171", RPC="https://rpc.pulsechain.com";
+const E=window.ethers, CHAIN=369n, CHAIN_HEX="0x171";
+/* ── read endpoints ───────────────────────────────────────────────────────
+   One hardcoded RPC meant one outage took the whole page down: no price, no
+   vault, no system figures, and nothing on screen to say why. These are
+   tried in order and the first to answer wins.
+   HONEST LIMIT: publicnode runs two of the three, so this is two independent
+   operators, not three. A Thaler-operated endpoint belongs at the top of
+   this list once there is one. */
+const RPCS=[
+ "https://rpc.pulsechain.com",
+ "https://pulsechain-rpc.publicnode.com",
+ "https://pulsechain.publicnode.com"
+];
+const RPC=RPCS[0];
 const A={thlr:"0x42120CaeAeB97FF51A43d9d94f907b2305D18985",
          oracle:"0x2d90F379CF56897E8CA2E4e67A4F5c872F03610a",
          vault:"0xdb6F36dA27483D9DC572c7B4904456b482ae200f",
@@ -519,7 +691,15 @@ const SAYS={
  TransferFailed:"The PLS transfer failed.",
  ReentrancyGuardReentrantCall:"Reentrant call rejected."};
 
-const ro=new E.JsonRpcProvider(RPC,{chainId:369,name:"pulsechain"});
+const NET={chainId:369,name:"pulsechain"};
+// quorum 1: the fastest healthy endpoint answers, a dead one is stepped over
+// after stallTimeout rather than hanging the page. Guarded because an older
+// ethers build -- and the test harness -- may not carry FallbackProvider.
+const ro=(RPCS.length>1&&E.FallbackProvider)
+ ? new E.FallbackProvider(RPCS.map((u,i)=>({
+     provider:new E.JsonRpcProvider(u,NET), priority:i+1, weight:1, stallTimeout:2500
+   })),NET,{quorum:1})
+ : new E.JsonRpcProvider(RPCS[0],NET);
 const $=s=>document.querySelector(s);
 const C=(a,abi,p)=>new E.Contract(a,abi,p||ro);
 let signer=null, me=null, tab="borrow", ratio=200n, S={}, lock=false, repayAll=false;
@@ -645,6 +825,10 @@ const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[
 function reason(e){
   const s=e?.shortMessage||e?.info?.error?.message||e?.reason||e?.message||String(e);
   if(/user rejected|ACTION_REJECTED/i.test(s)) return "Rejected in wallet.";
+  // ethers says "no runners?!" when every endpoint in a FallbackProvider is
+  // down. Nobody should ever be shown that sentence.
+  if(/no runners|could not detect network|failed to fetch|NETWORK_ERROR|SERVER_ERROR|ETIMEDOUT|TIMEOUT/i.test(s))
+   return "No PulseChain node could be reached. All "+RPCS.length+" endpoints this page knows are unreachable, or you are offline. Nothing is wrong with your vault \u2014 the page simply cannot read it right now.";
   if(/insufficient funds/i.test(s)) return "Your wallet does not hold that much PLS, once gas is allowed for.";
   let n=e?.revert?.name;
   if(!n){ const m=/custom error '([A-Za-z0-9_]+)/.exec(s); if(m) n=m[1]; }
@@ -789,14 +973,64 @@ async function refreshMe(){
     +(split?`, measured at the liquidation price of ${fUSD(S.liqPrice,9)}${S.liqIsSpot?" (spot)":""}, where this vault is at ${lrn}%.`:".");
    fb.hidden=false;
   } else {
-   hb.hidden=false; hb.className="msg "+(cn<200?"warn":"ok");
+   hb.className="msg "+(cn<200?"warn":"ok");
    const drop=(100-Number(LIQ)/lrn*100).toFixed(1);
    const at=split?` At the liquidation price of ${fUSD(S.liqPrice,9)}${S.liqIsSpot?" (spot)":""} this vault is at ${lrn}%.`:"";
    hb.innerHTML=(cn<200
     ? `<b>Healthy, with little room.</b> PLS can fall ${drop}% before you are liquidated. Adding collateral widens that.`
     : `<b>Healthy.</b> PLS can fall ${drop}% before you are liquidated.`)+at;
+   // The verdict block above now states the same fall in the same words, so
+   // in the plain case this banner was the page saying 29% twice in a row.
+   // It stays for the ONE thing the verdict cannot carry: a liquidation
+   // price that differs from the mint price, where the vault sits at two
+   // different ratios at once and that needs spelling out. innerHTML is
+   // written either way so the health assertions still read real content.
+   hb.hidden=!at;
    fb.hidden=true;
   }
+  // THE HEADLINE. Driven by the same three ratios as the banner above, so
+  // the two can never disagree: lrn decides liquidation, cn decides the
+  // floor. Nothing is recomputed here.
+  const vs=$("#v-state"), vd=$("#v-dot"), va=$("#v-act"), vb=$("#v-sub");
+  const vmk=$("#v-mark"), vmv=$("#v-markval");
+  // The marker sits on the same 110-320 scale as the fill beneath it.
+  const mpos=Math.max(0,Math.min(100,(crn-110)/(320-110)*100));
+  const mp=(vi[1]===0n?100:mpos);
+  vmk.style.left=mp+"%";
+  // At the extremes a centred label hangs off the card: at 0% half of
+  // "108%" sat outside the left edge and collided with the action line.
+  vmv.style.transform = mp<8 ? "translateX(0)" : mp>92 ? "translateX(-100%)" : "translateX(-50%)";
+  vmv.textContent=vi[1]===0n?"no debt":(inf?"\u221e":crn+"%");
+  const lpx=liqPxOf(vi[0],vi[1]);
+  const nowPx=S.liqPrice||S.price||0n;
+  if(vi[1]===0n){
+   vs.textContent="No debt"; vs.className="vstate ok"; vd.className="vdot ok";
+   va.textContent="No action needed."; va.className="vact";
+   vb.textContent="Nothing is owed, so nothing can be liquidated. Your collateral is free to withdraw whenever you want it.";
+  } else if(lrn<Number(LIQ)){
+   vs.textContent="Act now"; vs.className="vstate bad"; vd.className="vdot bad";
+   va.textContent="Add collateral or repay \u2014 anyone can close this vault right now."; va.className="vact bad";
+   vb.textContent=lpx
+    ? "PLS has reached "+fUSD(nowPx,9)+", at or below the "+fUSD(lpx,9)+" this vault is liquidated at."
+    : "This vault is below the 110% threshold.";
+  } else {
+   const tight=cn<200;
+   vs.textContent=cn<Number(FLOOR)?"Below the floor":(tight?"Watch it":"Safe");
+   const k=cn<Number(FLOOR)?"warn":(tight?"warn":"ok");
+   vs.className="vstate "+k; vd.className="vdot "+k;
+   va.textContent=cn<Number(FLOOR)
+    ? "Add collateral or repay to borrow or withdraw again."
+    : (tight ? "Nothing to do yet \u2014 but a sharp fall would not leave much room."
+             : "No action needed.");
+   va.className="vact "+(cn<Number(FLOOR)?"warn":"");
+   // Stated as two prices and one fall, in words. No percentage has to be
+   // decoded and nothing is prefixed with a minus sign.
+   vb.textContent=(lpx&&nowPx>0n)
+    ? "PLS is "+fUSD(nowPx,9)+". This vault is liquidated if it falls to "
+      +fUSD(lpx,9)+" \u2014 a fall of "+Math.floor(100-Number(LIQ)/lrn*100)+"%."
+    : "PLS can fall "+Math.floor(100-Number(LIQ)/lrn*100)+"% before this vault can be liquidated.";
+  }
+
   $("#fix-dep").textContent=fPLS(S.depToHealth);
   $("#fix-rep").textContent=fTHLR(rth);
 
@@ -857,6 +1091,19 @@ function recalc(from){
 
 /* ── preview ────────────────────────────────────────────────────────── */
 function render(){
+ // A PRIMARY BUTTON THAT READS "Connect wallet" MUST CONNECT. It shipped
+ // disabled, so it told the reader to do something and then refused the
+ // click. act() has always opened with `if(!signer) return connect()`, so
+ // the handler was ready; only the static disabled attribute stood in the
+ // way. #rd-go already behaved this way, which is how three buttons ended
+ // up sharing one label and three behaviours.
+ //
+ // THIS MUST SIT ABOVE EVERY EARLY RETURN. The first attempt put it beside
+ // the borrowLabel() call lower down, inside the preview block, and render()
+ // bails out at five different points before reaching it -- so with no
+ // vault and no input typed, which is exactly the state a first-time
+ // visitor is in, the line never ran and the button stayed dead.
+ if(!signer){ $("#go").disabled=false; $("#go").textContent="Connect wallet"; }
  const box=$("#preview"), px=S.price||0n;
  let col=S.col||0n, debt=S.debt||0n, rows=[], warn=[];
  const have=me!==null;
@@ -1135,6 +1382,39 @@ function renderKeeper(){
    +", above the 110% threshold"
    +(r!==null&&r<1e9?`. PLS would have to fall ${(100-Number(LIQ)/r*100).toFixed(1)}% before this becomes liquidatable`:"")+".";
  }
+ // What it pays, stated rather than implied. The bonus ramps MIN_BONUS_BPS
+ // to MAX_BONUS_BPS over AUCTION_TIME from the moment the vault was first
+ // marked, and this page does not read `undercollateralizedSince`, so the
+ // honest figure is the RANGE, not a single number dressed up as exact.
+ const lh=$("#lq-head"), ld=$("#lq-dot"), lpay=$("#lq-pay"), lsub=$("#lq-paysub");
+ if(S.riskiest===undefined||S.riskiest===Z){
+  lh.textContent="Nothing open"; lh.className="vstate"; ld.className="vdot";
+  lpay.textContent="No action available."; lpay.className="vact";
+  lsub.textContent="No vault is open, so there is nothing to liquidate.";
+ } else if(S.lqCan&&!mine){
+  const d=S.lqDebt||0n;
+  lh.textContent="Open now"; lh.className="vstate bad"; ld.className="vdot bad";
+  lpay.textContent=d>0n
+   ? "Pays "+fUSD(d*2n/100n,2)+" to "+fUSD(d*5n/100n,2)+" in PLS"
+   : "This vault can be closed now.";
+  lpay.className="vact bad";
+  lsub.textContent=d>0n
+   ? "You repay this vault's "+fTHLR(d)+" and take its PLS at a discount. The bonus opens at 2% and reaches 5% three hours after the vault was first marked, so a vault nobody has touched pays more."
+   : "This vault is under the 110% threshold.";
+ } else if(S.lqCan&&mine){
+  lh.textContent="Your vault"; lh.className="vstate bad"; ld.className="vdot bad";
+  lpay.textContent="Repay or add collateral now."; lpay.className="vact bad";
+  lsub.textContent="You cannot liquidate yourself. Somebody else can, and will be paid for it.";
+ } else {
+  const r=(S.lqRatio===undefined||S.lqRatio===null)?null:Number(S.lqRatio);
+  lh.textContent="Nothing to do"; lh.className="vstate ok"; ld.className="vdot ok";
+  lpay.textContent="No action available."; lpay.className="vact";
+  lsub.textContent=(r!==null&&r<1e9&&S.liqPrice)
+   ? "PLS is "+fUSD(S.liqPrice,9)+". The riskiest vault becomes liquidatable once it falls "
+     +Math.floor(100-Number(LIQ)/r*100)+"%, to about "+fUSD(S.liqPrice*BigInt(Math.round(Number(LIQ)/r*1000))/1000n,9)+"."
+   : "Every open vault is above the 110% threshold.";
+ }
+
  const live=!!(signer&&S.lqCan&&S.riskiest&&S.riskiest!==Z&&!mine);
  $("#lq-pool").disabled=!live;
  $("#lq-own").disabled=!live;
@@ -1167,7 +1447,7 @@ function renderSurplus(){
  const el=$("#cs-mine"), btn=$("#cs-go");
  const v=S.surplus;
  el.textContent = !me ? "\u2014" : (v===undefined?"\u2014":fPLS(v));
- if(!signer){ btn.textContent="Connect wallet"; btn.disabled=true; return; }
+ if(!signer){ btn.textContent="Connect wallet"; btn.disabled=false; return; }
  // A DISABLED BUTTON MUST SAY WHY. "Claim" greyed out with no reason reads as
  // a broken page; the contract reverts NothingToWithdraw at zero, so there is
  // nothing to gain by letting it be pressed either.
@@ -1178,7 +1458,7 @@ function renderSurplus(){
 
 async function doClaimSurplus(){
  note("","","#cs-msg");
- if(!signer) return note("err","Connect a wallet first.","#cs-msg");
+ if(!signer) return connect();
  if(!(S.surplus>0n)) return note("err","You have no leftover collateral to claim.","#cs-msg");
  await send("Claim",vaultW(),"claimCollateralSurplus",[],undefined,"#cs-msg");
 }
@@ -1312,11 +1592,71 @@ async function doLiquidate(how){
 }
 
 /* ── wallet ─────────────────────────────────────────────────────────── */
-async function connect(){
- const eth=window.ethereum;
- if(!eth) return note("err","No browser wallet found. You need one, such as Rabby or MetaMask.");
+/* ── EIP-6963: every injected wallet, not whichever won the race ──────────
+   `window.ethereum` is a single slot that every extension overwrites on the
+   way in, so with two installed the page talks to whoever loaded last and
+   the loser throws "Cannot redefine property: ethereum" -- which this very
+   page's console shows on every load here. 6963 has each wallet announce
+   itself instead, so all of them can be listed and the person picks.
+   Falls back to `window.ethereum` when nothing announces, which is what an
+   older wallet and the test harness both do. */
+const WALLETS=[];
+if(typeof window.addEventListener==="function"){
+ window.addEventListener("eip6963:announceProvider",e=>{
+  const d=e&&e.detail;
+  if(!d||!d.info||!d.provider) return;
+  if(!WALLETS.some(w=>w.info.uuid===d.info.uuid)) WALLETS.push(d);
+ });
+ try{ window.dispatchEvent(new Event("eip6963:requestProvider")); }catch(e){}
+}
+let chosen=null;                    // the provider the person picked
+function wallets(){
+ const l=WALLETS.slice();
+ if(!l.length&&window.ethereum) l.push({info:{uuid:"injected",name:"Browser wallet",icon:""},provider:window.ethereum});
+ return l;
+}
+function closePicker(){ const m=$("#wpick"); if(m) m.remove(); }
+function pickWallet(list){
+ closePicker();
+ const m=document.createElement("div");
+ m.id="wpick"; m.className="sheetwrap";
+ m.innerHTML='<div class="sheet" role="dialog" aria-modal="true" aria-label="Choose a wallet">'
+  +'<h3>Choose a wallet</h3>'
+  +'<p class="hint" style="margin-bottom:14px">'+list.length+' wallets are available in this browser.</p>'
+  +list.map((w,i)=>'<button class="wrow" data-i="'+i+'">'
+    +(w.info.icon?'<img src="'+esc(w.info.icon)+'" alt="" width="26" height="26">':'<span class="wdot"></span>')
+    +'<span>'+esc(w.info.name)+'</span></button>').join("")
+  +'<button class="btn" style="width:100%;margin-top:14px" data-x="1">Cancel</button></div>';
+ document.body.appendChild(m);
+ m.onclick=(e)=>{
+  if(e.target===m||e.target.closest("[data-x]")) return closePicker();
+  const b=e.target.closest(".wrow"); if(!b) return;
+  chosen=list[Number(b.dataset.i)]; closePicker(); connect();
+ };
+}
+
+/* Re-reads state when the wallet changes account or network underneath us.
+   Without this the page keeps a signer for an address the person has
+   already switched away from. */
+function watchWallet(eth){
+ if(!eth||typeof eth.on!=="function"||eth.__thalerWatched) return;
+ eth.__thalerWatched=true;
+ eth.on("accountsChanged",()=>{ location.reload(); });
+ eth.on("chainChanged",()=>{ location.reload(); });
+}
+
+async function connect(silent){
+ const list=wallets();
+ if(!list.length) return note("err","No browser wallet found. You need one, such as Rabby or MetaMask.");
+ if(!chosen&&list.length>1&&!silent) return pickWallet(list);
+ const eth=(chosen||list[0]).provider;
  try{
-  await eth.request({method:"eth_requestAccounts"});
+  if(silent){
+   const acc=await eth.request({method:"eth_accounts"});
+   if(!acc||!acc.length) return;          // not authorised yet: stay read-only
+  } else {
+   await eth.request({method:"eth_requestAccounts"});
+  }
   let cid=BigInt(await eth.request({method:"eth_chainId"}));
   if(cid!==CHAIN){
    note("info","Switching your wallet to PulseChain …");
@@ -1324,7 +1664,7 @@ async function connect(){
    catch(e){
     if(e?.code===4902){ await eth.request({method:"wallet_addEthereumChain",params:[{
       chainId:CHAIN_HEX,chainName:"PulseChain",nativeCurrency:{name:"Pulse",symbol:"PLS",decimals:18},
-      rpcUrls:[RPC],blockExplorerUrls:["https://scan.pulsechain.com"]}]}); }
+      rpcUrls:RPCS,blockExplorerUrls:["https://scan.pulsechain.com"]}]}); }
     else throw e;
    }
    cid=BigInt(await eth.request({method:"eth_chainId"}));
@@ -1335,8 +1675,9 @@ async function connect(){
   $("#connect").textContent=me.slice(0,6)+"…"+me.slice(-4);
   $("#netdot").className="dot live"; $("#nettxt").textContent="PulseChain";
   $("#go").disabled=false; $("#go").textContent=tab==="borrow"?borrowLabel():LABEL[tab];
+  watchWallet(eth);
   note(""); await refresh();
- }catch(e){ note("err",esc(reason(e))); }
+ }catch(e){ if(!silent) note("err",esc(reason(e))); }
 }
 
 /* ── wiring ─────────────────────────────────────────────────────────── */
@@ -1355,6 +1696,9 @@ $("#sp-out").onclick=()=>{ const v=toWei($("#i-sp").value);
 $("#sp-claim").onclick=()=>send("Claim",vaultW(),"claimCollateralGain");
 $("#rd-go").onclick=doRedeem;
 $("#cs-go").onclick=doClaimSurplus;
+// Already authorised from a previous visit? Reconnect without prompting.
+// eth_accounts never opens a dialog; only eth_requestAccounts does.
+setTimeout(()=>{ try{ connect(true); }catch(e){} },300);
 $("#lq-pool").onclick=()=>doLiquidate("pool");
 $("#lq-own").onclick =()=>doLiquidate("own");
 
