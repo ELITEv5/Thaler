@@ -383,6 +383,40 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
     b.replace(/<[^>]+>/g,"").slice(0,76));
  }
 
+ console.log("\nWHILE THE WALLET DECIDES -- the page must not look dead");
+ // eth_requestAccounts does not settle until the person approves or dismisses
+ // the wallet's own popup, and that popup often does not surface. Without a
+ // pending state the picker vanishes and the button still reads "Connect
+ // wallet" -- which is what made a working connect flow get reported broken.
+ //
+ // THIS MUST RUN BEFORE THE DISCOVERY TEST. That test picks a wallet, and the
+ // choice is remembered, so afterwards connect() ignores anything newly
+ // announced. The first version of this test ran after it and silently
+ // connected through the already-chosen wallet instead.
+ {
+  const realRequest=ethereum.request;
+  let release;
+  ethereum.request=function(a){
+    if(a.method==="eth_requestAccounts")
+      return new Promise(res=>{ release=()=>res(["0x2204Ac98F06aC7b47Cc1243404Ccd1AE26D9bc13"]); });
+    return realRequest(a);
+  };
+  const p=$("#connect").onclick();            // deliberately not awaited
+  await tick(); await tick();
+  T("the button says the wallet is being waited on",
+    $("#connect").textContent==="Check your wallet\u2026",
+    `"${$("#connect").textContent}"`);
+  T("  and it cannot be clicked again meanwhile", $("#connect").disabled===true);
+  const m=($("#msg").innerHTML||"").replace(/<[^>]+>/g,"");
+  T("  and the message says where the request is waiting",
+    /toolbar/.test(m), m.slice(0,90));
+  release(); await p; await tick(); await tick();
+  T("  once it answers, the button is usable again",
+    $("#connect").disabled===false && $("#connect").textContent!=="Check your wallet\u2026",
+    `"${$("#connect").textContent}" disabled=${$("#connect").disabled}`);
+  ethereum.request=realRequest;               // leave the mock as we found it
+ }
+
  console.log("\nWALLET DISCOVERY -- EIP-6963, not whichever extension won the race");
  // window.ethereum is one slot every extension overwrites, so with two
  // installed the page talks to whoever loaded last. These assert the three

@@ -1662,7 +1662,21 @@ async function connect(silent){
  const list=wallets();
  if(!list.length) return note("err","No browser wallet found. You need one, such as Rabby or MetaMask.");
  if(!chosen&&list.length>1&&!silent) return pickWallet(list);
- const eth=(chosen||list[0]).provider;
+ const picked=chosen||list[0];
+ const eth=picked.provider;
+ // SAY SOMETHING WHILE THE WALLET DECIDES. eth_requestAccounts does not
+ // resolve until the person approves or dismisses the wallet's own popup,
+ // and that popup often does not surface -- an unpinned extension, a
+ // request already queued behind another. Until this, the picker simply
+ // vanished and the button still read "Connect wallet", which is
+ // indistinguishable from a dead button, and was read as exactly that.
+ const cbtn=$("#connect");
+ if(!silent){
+  cbtn.textContent="Check your wallet\u2026"; cbtn.disabled=true;
+  note("info","Approve the connection in "+esc(picked.info.name)
+    +". If nothing opened, click the "+esc(picked.info.name)
+    +" icon in your browser toolbar \u2014 the request is waiting there.");
+ }
  try{
   if(silent){
    const acc=await eth.request({method:"eth_accounts"});
@@ -1691,6 +1705,12 @@ async function connect(silent){
   watchWallet(eth);
   note(""); await refresh();
  }catch(e){ if(!silent) note("err",esc(reason(e))); }
+ finally{
+  // Whatever happened, the button must stop saying "Check your wallet".
+  // On success connect() has already written the address into it.
+  cbtn.disabled=false;
+  if(cbtn.textContent==="Check your wallet\u2026") cbtn.textContent="Connect wallet";
+ }
 }
 
 /* ── wiring ─────────────────────────────────────────────────────────── */
