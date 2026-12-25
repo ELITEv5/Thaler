@@ -108,6 +108,10 @@ body{
   overflow-x:hidden;
 }
 a{color:inherit}
+/* A WebView paints a grey box over every link it is told to highlight, and
+   holds a 300ms double-tap-to-zoom wait before a tap counts. Neither reads
+   as an application. */
+a,button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 h1,h2,h3{font-family:"Instrument Serif",Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.01em;line-height:1.08;margin:0}
 p{margin:0}
 .wrap{max-width:var(--maxw);margin:0 auto;padding:0 16px}
@@ -295,6 +299,13 @@ section{padding:66px 0;scroll-margin-top:74px}
 
 /* ── the comparison table ────────────────────────────────────── */
 .cmp-wrap{margin-top:40px;overflow-x:auto;-webkit-overflow-scrolling:touch;
+  /* THE SIDEWAYS SLIP. This box is 560px of table inside 356px of screen on
+     a phone, and without this a swipe that reaches the end of the table
+     CHAINS: the gesture passes to the page and then to the browser's own
+     back-swipe, so the whole page slides and can navigate away mid-read.
+     `contain` stops the gesture at this box's edge. The app's tab strip was
+     given the same treatment for the same reason. */
+  overscroll-behavior-x:contain;
   border:1px solid var(--line);border-radius:var(--radius);position:relative}
 /* On a phone the table scrolls inside this box. Without an edge fade there is
    nothing to say so, and the third column simply looks missing. */

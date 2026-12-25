@@ -165,5 +165,48 @@ console.log("\nTHE BUNDLED LIBRARY MATCHES THE HASH THAT GATES IT");
    iLocal>0 && (iCdn<0 || iLocal<iCdn), `local@${iLocal} cdn@${iCdn}`);
 }
 
+/* ── NOTHING MAY WIDEN THE PAGE ──────────────────────────────────────
+   reason() ends with `s.slice(0,180)`, so an ethers string the page has no
+   translation for reaches the DOM as a single unbreakable 180-character
+   word. Measured in a 390px viewport before the fix: the document grew to
+   611px and the page could be dragged 221px sideways, at exactly the moment
+   something had already gone wrong. These are static checks because nothing
+   here lays the page out -- they assert the rule is still in the sheet, not
+   that it still works, so re-measure in a browser if the sheet is
+   restructured. */
+console.log("\nMACHINE TEXT CANNOT WIDEN THE PAGE");
+{
+ const style=/<style>([\s\S]*?)<\/style>/.exec(src);
+ T("the page has a stylesheet to check", !!style);
+ const css=style?style[1]:"";
+ // Crude but sufficient: split into `selectors{declarations` pairs.
+ const rules=css.split("}").map(c=>{ const i=c.indexOf("{");
+   return i<0?null:{sel:c.slice(0,i).replace(/\/\*[\s\S]*?\*\//g,"").trim(), dec:c.slice(i+1)}; }).filter(Boolean);
+ const covers=(selector,value)=>rules.some(r=>
+   r.dec.replace(/\s/g,"").includes("overflow-wrap:"+value) &&
+   r.sel.split(",").map(x=>x.trim()).includes(selector));
+
+ // `anywhere`, not `break-word`: break-word leaves min-content unchanged, so
+ // a flex or grid child still refuses to shrink below the unbreakable word
+ // and the overflow survives the fix.
+ T("the error banner breaks an unbreakable word", covers(".msg","anywhere"));
+ T("so does the address line", covers(".addr","anywhere"));
+ T("so does inline code in a hint", covers(".hint code","anywhere"));
+ for(const sel of [".hint",".lead",".out",".row .v",".vsub"])
+  T("prose and figures break too: "+sel, covers(sel,"break-word")||covers(sel,"anywhere"), sel);
+
+ // reason()'s fallback is what makes .msg the sink for machine text. If this
+ // ever stops truncating, the string gets LONGER, not shorter.
+ T("reason() still ends in an untranslated slice", /s\.slice\(0,\s*180\)/.test(src));
+
+ /* A PHONE IN LANDSCAPE IS 390px TALL AND THE WALLET SHEET IS 580px.
+    Measured before the fix: the heading sat 95px above the screen and
+    Cancel 72px below it, with nothing to scroll. */
+ const sheet=rules.filter(r=>r.sel.split(",").map(x=>x.trim()).includes(".sheet"))
+                  .map(r=>r.dec.replace(/\s/g,"")).join("");
+ T("the wallet sheet is bounded by the screen it is on", /max-height:/.test(sheet), sheet.slice(0,40));
+ T("and scrolls inside itself when it does not fit", /overflow-y:auto/.test(sheet));
+}
+
 console.log("\n"+(fail?`*** ${fail} FAILURES ***`:"all checks pass against the shipped page"));
 process.exit(fail?1:0);

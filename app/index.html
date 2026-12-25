@@ -73,6 +73,9 @@
   --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
   --display:"Instrument Serif",Georgia,"Times New Roman",serif;
   --hdr-bg:rgba(237,239,242,.88);
+  /* The caret, the number spinners and the scrollbars are drawn by the OS,
+     and default to a light theme whatever the page says. */
+  color-scheme:light;
 }
 :root[data-theme="dark"]{
   --bg:#08090C; --panel:#13181F; --panel-2:#1A212A;
@@ -82,15 +85,24 @@
   --ok:#4FB477; --warn:#D9A441; --bad:#D4635C;
   --ok-a:rgba(79,180,119,.10); --warn-a:rgba(217,164,65,.10); --bad-a:rgba(212,99,92,.10);
   --hdr-bg:rgba(8,9,12,.88);
+  color-scheme:dark;
 }
 *{box-sizing:border-box;margin:0;padding:0}
 /* IN-APP WALLET BROWSERS. Rubber-band overscroll and pull-to-refresh make a
    WebView page feel like it is sliding about, and a pull-to-refresh halfway
    through typing an amount throws the amount away. */
-html{overscroll-behavior:none}
+html{overscroll-behavior:none;
+  /* iOS inflates text in landscape unless told not to, which pushes a laid
+     out row wider than the box it was measured for. */
+  -webkit-text-size-adjust:100%;text-size-adjust:100%;
+  scroll-padding-top:84px}
 body{background:var(--bg);color:var(--ink);font:400 15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,Roboto,sans-serif;-webkit-font-smoothing:antialiased;padding-bottom:70px}
 .num{font-family:var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.wrap{max-width:1120px;margin:0 auto;padding:0 18px}
+/* viewport-fit=cover puts the page under the notch, and in landscape the
+   notch is a bar down one side of the screen rather than a cut-out at the
+   top -- so without these a figure in the right-hand column sits under it. */
+.wrap{max-width:1120px;margin:0 auto;
+  padding:0 calc(18px + env(safe-area-inset-right)) 0 calc(18px + env(safe-area-inset-left))}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--hdr-bg);backdrop-filter:saturate(140%) blur(14px);-webkit-backdrop-filter:saturate(140%) blur(14px);z-index:60}
 .hdr{display:flex;align-items:center;gap:14px;height:64px}
@@ -155,7 +167,15 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(
 :root[data-theme="dark"] .sheetwrap{background:rgba(0,0,0,.6)}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .sheet{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;
-  width:100%;max-width:380px;box-shadow:var(--shadow);animation:pop .2s cubic-bezier(.22,.61,.36,1)}
+  width:100%;max-width:380px;box-shadow:var(--shadow);animation:pop .2s cubic-bezier(.22,.61,.36,1);
+  /* A PHONE IN LANDSCAPE IS 390px TALL AND THIS SHEET IS 580px. Measured:
+     the heading sat 95px above the top of the screen and Cancel 72px below
+     the bottom of it, with nothing to scroll -- the only way out was to
+     guess that tapping the backdrop dismisses it. dvh first for the
+     browsers that have it; the vh line above it is the fallback and is
+     overridden wherever dvh is understood. */
+  max-height:calc(100vh - 28px);max-height:calc(100dvh - 28px);
+  overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 @keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
 .sheet h3{font:400 24px/1.1 var(--display);margin-bottom:6px}
 .wrow{display:flex;align-items:center;gap:12px;width:100%;padding:13px 14px;margin-bottom:8px;
@@ -170,7 +190,8 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(
 .wrow.wdead:hover{border-color:var(--line);background:none}
 @media(max-width:560px){
   .sheetwrap{align-items:flex-end;padding:0}
-  .sheet{max-width:none;border-radius:16px 16px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom))}
+  .sheet{max-width:none;border-radius:16px 16px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));
+    max-height:92vh;max-height:92dvh}
   @keyframes pop{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
 }
 .verdict{margin:2px 0 22px}
@@ -249,6 +270,23 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(
 .msg.warn{background:var(--warn-a);border-color:var(--warn);color:var(--warn)}
 .msg.info{background:var(--panel-2);border-color:var(--line-2);color:var(--ink-dim)}
 .msg code{font-family:var(--mono);font-size:11.5px;word-break:break-all}
+/* ── NOTHING MAY WIDEN THE PAGE ──────────────────────────────────────
+   Machine text has no spaces to break at. reason() ends with
+   `s.slice(0,180)`, so whenever a wallet or ethers says something this page
+   has no translation for, 180 characters of
+   `Error: missing revert data (action="estimateGas", data=null, ...)`
+   arrive as one unbreakable word. Measured in a 390px viewport: the
+   document grew to 611px and the whole page could be dragged 221px
+   sideways. That is the sideways slip, and it appeared at exactly the
+   moment something had already gone wrong -- the worst possible moment to
+   also hand somebody a broken layout.
+   `anywhere` for machine text, not `break-word`: break-word leaves
+   min-content unchanged, so a flex or grid child still refuses to shrink
+   below the unbreakable word and the overflow survives the fix. */
+.msg,.msg code,.hint code,.addr{overflow-wrap:anywhere}
+/* Prose and figures get break-word instead. It stops the same overflow
+   without licensing a flex row to break a figure one character per line. */
+.hint,.lead,.vsub,.vact,.vstate,.out,.row .k,.row .v,.fix .n,.px b,footer{overflow-wrap:break-word}
 /* WALLET MESSAGES MUST BE VISIBLE FROM THE CONNECT BUTTON. #connect lives in
    the sticky header; #msg lives inside the first card, far below the fold on
    a phone. Every reason connect() gave -- no wallet, wrong network, rejected
@@ -256,7 +294,8 @@ header{border-bottom:1px solid var(--line);position:sticky;top:0;background:var(
    simply dead. This banner is fixed under the header instead. */
 /* 64px .hdr + 9px .reed + 1px header border. Kept as a variable so that
    arithmetic is visible if any of the three ever changes. */
-#wmsg{--hdr-h:74px;position:fixed;left:0;right:0;top:var(--hdr-h);z-index:150;display:flex;justify-content:center;padding:0 14px;pointer-events:none}
+#wmsg{--hdr-h:74px;position:fixed;left:0;right:0;top:var(--hdr-h);z-index:150;display:flex;justify-content:center;
+  padding:0 calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left));pointer-events:none}
 /* OPAQUE. The .msg tints are translucent by design -- fine inside a card on
    the page background, unreadable floating over whatever happens to be
    scrolled underneath a fixed banner. The panel colour goes underneath and
@@ -277,7 +316,7 @@ a.wrow{text-decoration:none;color:inherit}
 .fix .t{font-size:11.5px;color:var(--ink-faint);margin-bottom:5px}
 .fix .n{font:500 16px/1 var(--mono)}
 @media(max-width:560px){
-  .wrap{padding:0 14px}
+  .wrap{padding:0 calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left))}
   .card{padding:16px;border-radius:13px}
   .ratio{font-size:42px}
   .px b{font-size:19px}
@@ -325,6 +364,61 @@ a.wrow{text-decoration:none;color:inherit}
   #connect{padding:10px 12px;font-size:13px}
   .brand small{display:none}
 }
+/* ── how it feels under a thumb ───────────────────────────────────────
+   None of this changes what the page does. All of it is what separates a
+   web page opened inside a wallet from an application. */
+@media(pointer:coarse){
+  /* A WebView paints a grey box over every tap target and offers a
+     copy/look-up callout on a long press, both of which read as somebody
+     else's chrome sitting on top of ours. touch-action:manipulation also
+     drops the 300ms double-tap-to-zoom wait that several WebViews still
+     impose before a button's click fires. */
+  button,a,.wrow,.tabs button,.seg button,.field label b{
+    -webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;
+    touch-action:manipulation}
+  button{-webkit-user-select:none;user-select:none}
+  /* Press feedback belongs on :active, which ends when the finger lifts. */
+  .btn,.wrow,.seg button,.tabs button{transition:transform .09s ease,background .15s,border-color .15s}
+  .btn:active:not(:disabled),.wrow:active:not(.wdead),.seg button:active,.tabs button:active{
+    transform:scale(.975);background:var(--panel-2)}
+  .btn.primary:active:not(:disabled){background:var(--ink);opacity:.88}
+}
+@media(hover:none){
+  /* iOS leaves :hover on the last thing tapped until something else is
+     tapped, so a hover style on a touch screen leaves a button lit long
+     after the tap that lit it, and the page looks like it has lost track of
+     where you are. These four restore the resting values. */
+  .btn:hover:not(:disabled){border-color:var(--line-2);background:var(--panel)}
+  .btn.primary:hover:not(:disabled){background:var(--ink);border-color:var(--ink);opacity:1}
+  .wrow:hover{border-color:var(--line-2);background:var(--panel)}
+  .wrow.wdead:hover{border-color:var(--line);background:none}
+  .field label b:hover{color:var(--ink-dim)}
+}
+/* Keyboard focus has to be visible. The input ring is already drawn by
+   :focus-within on .inp, so the caret does not get a second box round it. */
+:focus-visible{outline:2px solid var(--ink-dim);outline-offset:2px}
+.inp input:focus-visible{outline:none}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;
+    transition-duration:.01ms!important}
+}
+/* ── the docked action ────────────────────────────────────────────────
+   Measured on a 390px phone: the Act card is 910px tall and #go sits 499px
+   below the amount box. With the keyboard up you cannot see the button you
+   are about to press -- you type a figure, dismiss the keyboard, scroll,
+   and only then read what the button says you are agreeing to. The dock is
+   that same button, pinned, for as long as the Act card is on screen and
+   its own button is not. It forwards the tap to #go rather than acting
+   itself, so #go's own guards still run and the worst a stale dock can do
+   is show a stale label. */
+#dock{display:none;position:fixed;left:0;right:0;bottom:0;z-index:120;
+  background:var(--bg);border-top:1px solid var(--line);
+  box-shadow:0 -10px 30px rgba(13,16,20,.10);
+  padding:10px calc(14px + env(safe-area-inset-right))
+          calc(10px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+:root[data-theme="dark"] #dock{box-shadow:0 -10px 30px rgba(0,0,0,.5)}
+#dock .btn{width:100%}
+@media(max-width:560px),(pointer:coarse){ #dock.on{display:block} }
 footer{margin-top:44px;padding-top:24px;border-top:1px solid var(--line);color:var(--ink-faint);font-size:12.5px;line-height:1.75}
 footer b{color:var(--ink-dim);font-weight:500}
 .addr{font-family:var(--mono);font-size:11px;color:var(--ink-faint);opacity:.8;word-break:break-all;margin-top:12px}
@@ -2004,6 +2098,43 @@ if(window.ethereum){
  window.ethereum.on?.("accountsChanged",()=>location.reload());
  window.ethereum.on?.("chainChanged",()=>location.reload());
 }
+/* THE DOCKED ACTION. The stylesheet's #dock block says why it exists. It is
+   built here rather than written into the markup so that a browser with no
+   JavaScript is never shown a button that cannot do anything. */
+(function dock(){
+ // Pure progressive enhancement, so it bails on anything missing rather
+ // than throwing: a throw here would take the rest of the page's wiring
+ // with it. test-handlers.cjs builds a flat DOM with no tree, and that is
+ // the case the closest() check covers.
+ const go=$("#go");
+ if(!go||typeof go.closest!=="function") return;
+ const card=go.closest(".card");
+ if(!card||!("IntersectionObserver" in window)||!("MutationObserver" in window)) return;
+ const bar=document.createElement("div"); bar.id="dock";
+ const btn=document.createElement("button");
+ btn.className="btn primary lg"; btn.type="button";
+ bar.appendChild(btn); document.body.appendChild(bar);
+ // Forwarded, never duplicated: act() is still reached only through #go.
+ btn.onclick=()=>go.click();
+ const sync=()=>{ if(btn.textContent!==go.textContent) btn.textContent=go.textContent;
+                  btn.disabled=go.disabled; };
+ new MutationObserver(sync).observe(go,{attributes:true,childList:true,characterData:true,subtree:true});
+ sync();
+ let cardIn=false, goIn=true;
+ const show=()=>{
+  // A picker is modal, and a button floating over its backdrop is not.
+  const on=cardIn&&!goIn&&!document.getElementById("wpick");
+  bar.classList.toggle("on",on);
+  bar.setAttribute("aria-hidden",on?"false":"true");
+ };
+ new IntersectionObserver(e=>{cardIn=e[0].isIntersecting;show();}).observe(card);
+ // threshold 1: the dock stands down only once the real button is FULLY in
+ // view, so the two are never both half on screen arguing with each other.
+ new IntersectionObserver(e=>{goIn=e[0].intersectionRatio>=1;show();},{threshold:[0,1]}).observe(go);
+ new MutationObserver(show).observe(document.body,{childList:true});
+ show();
+})();
+
 refresh();
 setInterval(refresh,30000);
 })();
