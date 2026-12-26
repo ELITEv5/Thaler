@@ -106,8 +106,24 @@ let STATE={};
 function Contract(addr,abi,prov){
   const self={ target:addr,
     getFunction(name){
-      return { staticCall:async(...a)=>{ CALLS.push({m:name,args:a,phase:"sim"}); return 0n; },
+      /* A RECORDING MOCK CANNOT SEE A RULE IT DOES NOT ENFORCE. Every call
+         here used to return 0n, so a test could only ever read back the
+         argument it had just sent -- which is how the liquidate() overshoot
+         survived a green suite. `STATE.__revert` lets a block install the
+         contract's own preconditions and have the mock throw the custom
+         error the chain would throw, through send()'s staticCall, exactly
+         where the page would meet it. */
+      const refuse=(a)=>{ const f=STATE.__revert;
+        const r=(typeof f==="function")?f(name,a):null;
+        if(!r) return null;
+        const e=new Error("execution reverted");
+        e.shortMessage="execution reverted (unknown custom error)";
+        e.revert={name:r};
+        return e; };
+      return { staticCall:async(...a)=>{ CALLS.push({m:name,args:a,phase:"sim"});
+                 const e=refuse(a); if(e) throw e; return 0n; },
                send:async(...a)=>{ CALLS.push({m:name,args:a,phase:"send"});
+                 const e=refuse(a); if(e) throw e;
                  return {hash:"0xdead", wait:async()=>({blockNumber:1})}; } };
     }};
   return new Proxy(self,{get(t,k){
@@ -949,6 +965,169 @@ const tick=async()=>{ for(let i=0;i<4;i++){ flushTimers(); await drain(); } };
   if(appr.length) T("any approval covers the amount sent and is not inflated past the debt",
     appr.every(c=>c.args[1]>=K.debt), `approved=${appr.map(c=>String(c.args[1])).join(",")}`);
   K.can=false; K.ratio=151n; STATE.balanceOf=()=>10n*U;
+ }
+
+ console.log("\nPART-LIQUIDATION -- a balance under the debt is not a dead end");
+ {
+  /* ThalerVault has always allowed a partial: at least MIN_LIQUIDATION_BPS
+     (20%) of the debt, leaving the vault either cleared or still above
+     MIN_DEBT. The page only ever offered the whole thing and told anyone
+     holding less to use the pool instead -- which hands the discount to
+     depositors and leaves a liquidator who WANTED to act with nothing to do.
+     With the pool at a fraction of total debt that is the ordinary case.
+
+     The mock enforces all three rules here, so every amount these tests
+     accept is an amount the chain would accept too. */
+  const MIN_DEBT_T=5n*U;
+  STATE.__revert=(m,a)=>{
+   if(m!=="liquidate") return null;
+   const amt=a[1];
+   const debt=(typeof STATE.debtOf==="function")?STATE.debtOf():K.debt;
+   if(amt===0n||amt>debt) return "InvalidAmount";
+   if(amt===debt) return null;                                  // full is always fine
+   if(amt*10000n < debt*2000n) return "LiquidationTooSmall";     // the 20% floor
+   if(debt-amt < MIN_DEBT_T) return "DebtBelowMinimum";          // a usable remainder
+   return null;
+  };
+  const sentAmt=()=>{ const c=CALLS.filter(x=>x.m==="liquidate"&&x.phase==="send");
+                      return c.length?c[c.length-1].args[1]:null; };
+  const reconnect=async()=>{ if($("#connect").onclick) await $("#connect").onclick(); await tick(); };
+
+  K.can=true; K.ratio=100n; K.cap=null; K.who="0x2222222222222222222222222222222222222222";
+  K.debt=100n*U; STATE.debtOf=()=>K.debt;
+
+  // ── half the debt: the whole balance goes in ──────────────────────────
+  STATE.balanceOf=()=>50n*U;
+  await reconnect();
+  T("a balance under the debt relabels the button",
+    ($("#lq-own").textContent||"")==="Part-liquidate", `"${$("#lq-own").textContent}"`);
+  T("  and the card quotes the partial, not the whole debt",
+    /clears 50/.test($("#lq-paysub").textContent||""), `${($("#lq-paysub").textContent||"").slice(0,90)}`);
+  CALLS.length=0;
+  if($("#lq-own").onclick) await $("#lq-own").onclick();
+  await tick();
+  T("  it spends the whole balance", sentAmt()===50n*U, `sent=${sentAmt()} want=${50n*U}`);
+  T("  and the chain accepted it", !/would fail/i.test($("#lq-msg").innerHTML||""),
+    `${($("#lq-msg").innerHTML||"").replace(/<[^>]*>/g,"").slice(0,80)}`);
+
+  // ── nearly the whole debt: capped so a usable position is left behind ──
+  STATE.balanceOf=()=>99n*U;
+  await reconnect();
+  CALLS.length=0;
+  if($("#lq-own").onclick) await $("#lq-own").onclick();
+  await tick();
+  {
+   const amt=sentAmt();
+   T("a balance just short of the debt is capped, not sent whole",
+     amt!==null&&amt<99n*U, `sent=${amt}`);
+   T("  and it leaves at least the 5 THLR minimum behind",
+     amt!==null&&(K.debt-amt)>=MIN_DEBT_T, `remainder=${amt===null?"n/a":K.debt-amt}`);
+   T("  which the chain accepted", !/would fail/i.test($("#lq-msg").innerHTML||""),
+     `${($("#lq-msg").innerHTML||"").replace(/<[^>]*>/g,"").slice(0,80)}`);
+  }
+
+  // ── under the 20% floor: refused HERE, with both figures ──────────────
+  STATE.balanceOf=()=>10n*U;
+  await reconnect();
+  CALLS.length=0;
+  if($("#lq-own").onclick) await $("#lq-own").onclick();
+  await tick();
+  T("a balance under the 20% floor sends nothing", sentAmt()===null,
+    `calls=${CALLS.filter(c=>c.m==="liquidate").length}`);
+  T("  and the refusal names both figures",
+    /100/.test($("#lq-msg").innerHTML||"")&&/10/.test($("#lq-msg").innerHTML||""),
+    `${($("#lq-msg").innerHTML||"").replace(/<[^>]*>/g,"").slice(0,110)}`);
+  T("  and it is not the old \"use the pool\" dead end alone",
+    /part-liquidation/i.test($("#lq-msg").innerHTML||""),
+    `${($("#lq-msg").innerHTML||"").replace(/<[^>]*>/g,"").slice(0,60)}`);
+
+  // ── a vault too small for ANY partial: the remainder rule forbids it ──
+  K.debt=6n*U; STATE.debtOf=()=>K.debt; STATE.balanceOf=()=>2n*U;
+  await reconnect();
+  T("a vault near the minimum cannot be part-liquidated at all, so the label reverts",
+    ($("#lq-own").textContent||"")==="Use my THLR", `"${$("#lq-own").textContent}"`);
+  CALLS.length=0;
+  if($("#lq-own").onclick) await $("#lq-own").onclick();
+  await tick();
+  T("  and nothing is sent", sentAmt()===null,
+    `calls=${CALLS.filter(c=>c.m==="liquidate").length}`);
+
+  STATE.__revert=null; STATE.debtOf=()=>DEBT;
+  K.can=false; K.ratio=151n; K.debt=DEBT; STATE.balanceOf=()=>10n*U;
+ }
+
+ console.log("\nTHE STABILITY POOL IS RARELY \"EMPTY\" WHEN IT SAYS IT IS");
+ {
+  /* StabilityPoolEmpty is thrown from five places in ThalerVault and only
+     the MIN_PAYABLE_POOL guards mean what the name says. The rest mean the
+     pool cannot take a bite that leaves this vault either cleared or above
+     MIN_DEBT -- reachable with the pool visibly full. The page said "The
+     Stability Pool is empty." for all five. */
+  K.can=true; K.ratio=100n; K.cap=null; K.who="0x2222222222222222222222222222222222222222";
+  K.debt=100n*U; STATE.debtOf=()=>K.debt; STATE.balanceOf=()=>1000n*U;
+  STATE.__revert=(m)=>m==="liquidateFromStabilityPool"?"StabilityPoolEmpty":null;
+
+  STATE.totalStabilityDeposits=()=>40n*U;      // plainly not empty
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  CALLS.length=0;
+  if($("#lq-pool").onclick) await $("#lq-pool").onclick();
+  await tick();
+  {
+   const t=($("#lq-msg").innerHTML||"").replace(/<[^>]*>/g,"");
+   T("a full pool is not described as empty", !/pool is empty/i.test(t), `${t.slice(0,100)}`);
+   T("  the message quotes what the pool actually holds", /40/.test(t), `${t.slice(0,100)}`);
+   T("  and what the vault owes", /100/.test(t), `${t.slice(0,100)}`);
+   T("  and names the minimum-debt rule that really blocked it",
+     /minimum debt/i.test(t), `${t.slice(0,140)}`);
+  }
+
+  STATE.totalStabilityDeposits=()=>0n;          // genuinely empty
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  CALLS.length=0;
+  if($("#lq-pool").onclick) await $("#lq-pool").onclick();
+  await tick();
+  {
+   const t=($("#lq-msg").innerHTML||"").replace(/<[^>]*>/g,"");
+   T("an empty pool still says so plainly", /pool is empty/i.test(t), `${t.slice(0,100)}`);
+  }
+
+  STATE.__revert=null; STATE.totalStabilityDeposits=()=>0n;
+  K.can=false; K.ratio=151n; K.debt=DEBT; STATE.debtOf=()=>DEBT; STATE.balanceOf=()=>10n*U;
+ }
+
+ console.log("\nA CHECKED-ARITHMETIC PANIC IS NOT A SENTENCE TO SHOW ANYBODY");
+ {
+  /* liquidateFromStabilityPool() sizes its offset with ceil rounding, so
+     when the pool is the binding constraint the debt it cancels can land one
+     wei over the pool's own balance and _offset underflows. ethers turns
+     that into "panic code 0x11 (...)", which carried no custom-error name
+     and fell straight through to reason()'s raw-string tail. The vault is
+     immutable, so the message IS the fix. */
+  K.can=true; K.ratio=100n; K.cap=null; K.who="0x2222222222222222222222222222222222222222";
+  K.debt=100n*U; STATE.debtOf=()=>K.debt; STATE.balanceOf=()=>1000n*U;
+  STATE.__revert=null;
+  const panic=()=>{ const e=new Error("execution reverted");
+    e.shortMessage="execution reverted: panic code 0x11 (Arithmetic operation underflowed or overflowed outside of an unchecked block)";
+    return e; };
+  // Installed as a revert that throws a PANIC rather than a custom error.
+  STATE.__revert=(m)=>{ if(m!=="liquidateFromStabilityPool") return null; throw panic(); };
+  if($("#connect").onclick) await $("#connect").onclick();
+  await tick();
+  CALLS.length=0;
+  if($("#lq-pool").onclick) await $("#lq-pool").onclick();
+  await tick();
+  {
+   const t=($("#lq-msg").innerHTML||"").replace(/<[^>]*>/g,"");
+   T("the raw panic string never reaches the page", !/panic code/i.test(t), `${t.slice(0,110)}`);
+   T("  it is explained as a rounding edge", /rounding edge/i.test(t), `${t.slice(0,110)}`);
+   T("  it says nothing was sent", /nothing was sent/i.test(t), `${t.slice(0,140)}`);
+   T("  and it tells them to try again rather than give up",
+     /try again/i.test(t), `${t.slice(0,140)}`);
+  }
+  STATE.__revert=null;
+  K.can=false; K.ratio=151n; K.debt=DEBT; STATE.debtOf=()=>DEBT; STATE.balanceOf=()=>10n*U;
  }
 
  console.log("\nLEFTOVER COLLATERAL -- the one balance that can sit unclaimed for ever");

@@ -637,7 +637,7 @@ footer b{color:var(--ink-dim);font-weight:500}
     <button class="btn" id="lq-own" disabled style="flex:1">Use my THLR</button>
    </div>
    <div id="lq-msg" style="margin-top:10px"></div>
-   <p class="hint" style="margin-top:14px"><b>Use my THLR</b> burns your own coins and pays you that vault&rsquo;s PLS at a discount. <b>Use the pool</b> spends Stability Pool depositors&rsquo; THLR instead and pays them &mdash; it costs you nothing but gas, which is why a vault under 110% rarely stays there. You cannot liquidate your own vault.</p>
+   <p class="hint" style="margin-top:14px"><b>Use my THLR</b> burns your own coins and pays you that vault&rsquo;s PLS at a discount &mdash; and if you hold less than the whole debt the button becomes <b>Part-liquidate</b> and clears as much of it as your balance covers, which the contract allows down to a fifth. <b>Use the pool</b> spends Stability Pool depositors&rsquo; THLR instead and pays them &mdash; it costs you nothing but gas, which is why a vault under 110% rarely stays there. You cannot liquidate your own vault.</p>
   </div>
  </div>
 
@@ -716,6 +716,9 @@ const A={thlr:"0x42120CaeAeB97FF51A43d9d94f907b2305D18985",
 const Z="0x0000000000000000000000000000000000000000";
 const U=10n**18n, MAXU=(1n<<256n)-1n;
 const MIN_DEBT=5n*U, FLOOR=150n, LIQ=110n, AUTO=155n;
+/* ThalerVault's own thresholds. Here so this page can say WHY a liquidation
+   was refused instead of repeating the contract's one overloaded error. */
+const MIN_PAYABLE_POOL=10n**14n, MIN_LIQ_BPS=2000n;
 const GAS_RESERVE=20000n*U;   // PLS held back so a max deposit can still pay gas
 
 const ERRORS = [
@@ -1013,7 +1016,49 @@ function minBorrowFor(haveShares,idx){
 
 function note(k,h,sel){ const el=$(sel||"#msg"); if(el) el.innerHTML=h?`<div class="msg ${k}">${h}</div>`:""; }
 const esc=s=>String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]));
-function reason(e){
+/* ── "THE STABILITY POOL IS EMPTY" USUALLY MEANS SOMETHING ELSE ─────────
+   ThalerVault throws StabilityPoolEmpty from FIVE places and only the
+   MIN_PAYABLE_POOL guards mean what the name says. The others mean the pool
+   is too small to take a bite that leaves this vault either cleared outright
+   or still above MIN_DEBT -- a refusal it can reach with thousands of THLR
+   sitting in the pool. Telling somebody the pool is empty while the card
+   above it shows the balance is how a page loses the benefit of the doubt,
+   so this works out which of the two it actually was. */
+function spEmptyWhy(){
+ const pool=S.spTot, debt=S.lqDebt;
+ if(pool===undefined) return SAYS.StabilityPoolEmpty;
+ if(pool<MIN_PAYABLE_POOL)
+  return "The Stability Pool is empty. Deposit THLR to it, or liquidate with your own.";
+ if(debt===undefined||debt===0n)
+  return "The Stability Pool holds "+fTHLR(pool)+", but the contract will not spend it on this vault. Use your own THLR instead.";
+ return "The Stability Pool holds "+fTHLR(pool)+" and this vault owes "+fTHLR(debt)
+  +". The pool has to leave the vault either cleared outright or still above the "
+  +fTHLR(MIN_DEBT)+" minimum debt, and at these two figures no part of the pool does both. "
+  +"Add to the pool, or use your own THLR.";
+}
+
+/* The largest PART-liquidation a given THLR balance can fund, or null if it
+   cannot fund one at all. ThalerVault allows a partial at or above
+   MIN_LIQUIDATION_BPS (20%) of the debt provided the remainder is either
+   nothing or still at least MIN_DEBT.
+
+   Two margins, both deliberate. `_sharesToRemove` rounds shares UP, so the
+   remainder it computes can land a wei or two under the nominal one -- hence
+   the 1000-wei cushion on the upper bound, which costs 1e-15 THLR. And debt
+   only ever GROWS between this read and the block, which lifts the 20% floor
+   with it, so the floor is taken at 20.1% rather than 20.0%. Both errors are
+   therefore in the direction of refusing a liquidation the contract would
+   have allowed, never of sending one it rejects. */
+function lqPartial(debt,bal){
+ if(debt===undefined||bal===undefined||debt<=0n) return null;
+ const most=debt-MIN_DEBT-1000n;
+ const least=(debt*(MIN_LIQ_BPS+10n))/10000n;
+ if(most<least) return null;
+ const repay=bal<most?bal:most;
+ return repay<least?null:repay;
+}
+
+function reason(e,ctx){
   const s=e?.shortMessage||e?.info?.error?.message||e?.reason||e?.message||String(e);
   if(/user rejected|ACTION_REJECTED/i.test(s)) return "Rejected in wallet.";
   // ethers says "no runners?!" when every endpoint in a FallbackProvider is
@@ -1021,8 +1066,24 @@ function reason(e){
   if(/no runners|could not detect network|failed to fetch|NETWORK_ERROR|SERVER_ERROR|ETIMEDOUT|TIMEOUT/i.test(s))
    return "No PulseChain node could be reached. All "+RPCS.length+" endpoints this page knows are unreachable, or you are offline. Nothing is wrong with your vault \u2014 the page simply cannot read it right now.";
   if(/insufficient funds/i.test(s)) return "Your wallet does not hold that much PLS, once gas is allowed for.";
+  // ── A CHECKED-ARITHMETIC PANIC, NOT A NAMED ERROR ─────────────────────
+  // ethers decodes Panic(0x11) to "panic code 0x11 (...)", which carried no
+  // custom-error name and so fell all the way through to the raw-string tail
+  // of this function and was shown verbatim. One IS reachable, on the pool
+  // path: liquidateFromStabilityPool() sizes its offset with ceil rounding,
+  // so when the pool is the binding constraint the debt it cancels can land
+  // ONE WEI over the pool's own balance and `deposits - debtToOffset` in
+  // _offset underflows. Measured: it hits about 4.6% of (index, pool size)
+  // pairs, and from a failing state 297 of the next 300 seconds succeed --
+  // debtIndex() moves every second. send()'s staticCall catches it, so
+  // nothing is ever sent. The vault is immutable, so this message IS the fix.
+  if(/panic code 0x11|arithmetic (operation )?(under|over)flow/i.test(s))
+   return ctx==="poolliq"
+    ? "A rounding edge in the contract: at this exact second the pool\u2019s balance is one wei short of what this vault\u2019s debt rounds to. Nothing was sent, and it clears by itself \u2014 try again in a few seconds."
+    : "The contract hit a checked-arithmetic limit on these exact figures. Nothing was sent. Try again in a few seconds, or with a slightly different amount.";
   let n=e?.revert?.name;
   if(!n){ const m=/custom error '([A-Za-z0-9_]+)/.exec(s); if(m) n=m[1]; }
+  if(n==="StabilityPoolEmpty"&&ctx==="poolliq") return spEmptyWhy();
   if(n&&SAYS[n]) return SAYS[n];
   if(n) return n.replace(/([a-z])([A-Z])/g,"$1 $2")+".";
   const m2=/reason="([^"]+)"|execution reverted:?\s*([^"]*)/.exec(s);
@@ -1061,7 +1122,7 @@ async function refresh(){
   const peekP=(peek&&peek[0]>0n)?peek[0]:pk[0];
   S.liqIsSpot=!!(liq&&liq[1]&&liq[0]>0n);
   S.liqPrice=S.liqIsSpot?liq[0]:peekP;
-  S.safe=safe; S.ceiling=ceil; S.totalDebt=td;
+  S.safe=safe; S.ceiling=ceil; S.totalDebt=td; S.spTot=spTot;
   S.index=(idx&&idx>0n)?idx:U;
   S.minBorrow=minBorrowFor(0n,S.index);
   const mdr=$("#minDebtRow");
@@ -1391,14 +1452,14 @@ function render(){
 }
 
 /* ── write ──────────────────────────────────────────────────────────── */
-async function send(label,contract,method,args=[],value,out){
+async function send(label,contract,method,args=[],value,out,ctx){
  let fn;
  try{ fn=contract.getFunction(method); }
  catch{ note("err","Internal error: no method "+esc(method)+".",out); return false; }
  const call=value!==undefined?[...args,{value}]:[...args];
  note("info","Checking it would succeed …",out);
  try{ await fn.staticCall(...call); }
- catch(e){ note("err","<b>This would fail.</b> "+esc(reason(e))+" Nothing was sent.",out); return false; }
+ catch(e){ note("err","<b>This would fail.</b> "+esc(reason(e,ctx))+" Nothing was sent.",out); return false; }
  note("info","Confirm in your wallet …",out);
  try{
   const tx=await fn.send(...call);
@@ -1406,7 +1467,7 @@ async function send(label,contract,method,args=[],value,out){
   const r=await tx.wait();
   note("ok",`${esc(label)} done, block ${r.blockNumber}. <code>${tx.hash}</code>`,out);
   await refresh(); return true;
- }catch(e){ note("err",esc(reason(e)),out); return false; }
+ }catch(e){ note("err",esc(reason(e,ctx)),out); return false; }
 }
 const vaultW=()=>C(A.vault,ABI.vault,signer);
 const thlrW =()=>C(A.thlr ,ABI.thlr ,signer);
@@ -1578,20 +1639,32 @@ function renderKeeper(){
  // marked, and this page does not read `undercollateralizedSince`, so the
  // honest figure is the RANGE, not a single number dressed up as exact.
  const lh=$("#lq-head"), ld=$("#lq-dot"), lpay=$("#lq-pay"), lsub=$("#lq-paysub");
+ // Settle the part-liquidation question HERE, so the payout figure, the
+ // explanation and the button all quote the same number as the handler will
+ // send. Null means either the whole debt is affordable or no valid partial
+ // exists; doLiquidate() says which, with the figures.
+ const lqPart=(S.lqCan&&!mine&&S.bal!==undefined&&(S.lqDebt||0n)>0n&&S.bal<S.lqDebt)
+  ? lqPartial(S.lqDebt,S.bal) : null;
  if(S.riskiest===undefined||S.riskiest===Z){
   lh.textContent="Nothing open"; lh.className="vstate"; ld.className="vdot";
   lpay.textContent="No action available."; lpay.className="vact";
   lsub.textContent="No vault is open, so there is nothing to liquidate.";
  } else if(S.lqCan&&!mine){
   const d=S.lqDebt||0n;
+  // The bonus is paid on what you actually repay, so a partial earns a
+  // proportionally smaller one. Quoting the whole debt's range next to a
+  // button that will only ever spend part of it is the misleading version.
+  const pays=(lqPart!==null)?lqPart:d;
   lh.textContent="Open now"; lh.className="vstate bad"; ld.className="vdot bad";
   lpay.textContent=d>0n
-   ? "Pays "+fUSD(d*2n/100n,2)+" to "+fUSD(d*5n/100n,2)+" in PLS"
+   ? "Pays "+fUSD(pays*2n/100n,2)+" to "+fUSD(pays*5n/100n,2)+" in PLS"
    : "This vault can be closed now.";
   lpay.className="vact bad";
-  lsub.textContent=d>0n
-   ? "You repay this vault's "+fTHLR(d)+" and take its PLS at a discount. The bonus opens at 2% and reaches 5% three hours after the vault was first marked, so a vault nobody has touched pays more."
-   : "This vault is under the 110% threshold.";
+  lsub.textContent=d===0n
+   ? "This vault is under the 110% threshold."
+   : (lqPart!==null
+     ? "You hold "+fTHLR(S.bal)+" against this vault's "+fTHLR(d)+", so Part-liquidate clears "+fTHLR(lqPart)+" of it and pays you that share of its PLS at a discount. The contract allows a partial down to a fifth of the debt, as long as it leaves the "+fTHLR(MIN_DEBT)+" minimum behind. The bonus opens at 2% and reaches 5% three hours after the vault was first marked."
+     : "You repay this vault's "+fTHLR(d)+" and take its PLS at a discount. The bonus opens at 2% and reaches 5% three hours after the vault was first marked, so a vault nobody has touched pays more.");
  } else if(S.lqCan&&mine){
   lh.textContent="Your vault"; lh.className="vstate bad"; ld.className="vdot bad";
   lpay.textContent="Repay or add collateral now."; lpay.className="vact bad";
@@ -1609,6 +1682,7 @@ function renderKeeper(){
  const live=!!(signer&&S.lqCan&&S.riskiest&&S.riskiest!==Z&&!mine);
  $("#lq-pool").disabled=!live;
  $("#lq-own").disabled=!live;
+ $("#lq-own").textContent=(live&&lqPart!==null)?"Part-liquidate":"Use my THLR";
 }
 
 // ── What the deployer can still do ───────────────────────────────────────
@@ -1757,7 +1831,7 @@ async function doLiquidate(how){
  if(!S.lqCan)      return note("err","That vault is above 110%. There is nothing to liquidate.","#lq-msg");
  const V=vaultW();
  if(how==="pool")
-  return send("Liquidation",V,"liquidateFromStabilityPool",[who,Z,Z],undefined,"#lq-msg");
+  return send("Liquidation",V,"liquidateFromStabilityPool",[who,Z,Z],undefined,"#lq-msg","poolliq");
  // LIQUIDATION IS NOT REDEMPTION, AND THE AMOUNT MEANS THE OPPOSITE THING.
  // redeem() treats its figure as a LIMIT and burns only what the walk draws,
  // so overshooting there is free. liquidate() runs _checkPartial, which is
@@ -1776,10 +1850,24 @@ async function doLiquidate(how){
  let debt=S.lqDebt||0n;
  try{ const fresh=await C(A.vault,ABI.vault).debtOf(who); if(fresh>0n) debt=fresh; }catch(e){}
  if(debt===0n) return note("err","That vault has no debt.","#lq-msg");
- if(S.bal!==undefined&&S.bal<debt)
-  return note("err",`This needs about ${fTHLR(debt)} and you hold ${fTHLR(S.bal)}. Use the pool instead — it costs you only gas.`,"#lq-msg");
- if(!await ensureAllowance(debt,"#lq-msg")) return;
- await send("Liquidation",V,"liquidate",[who,debt,Z,Z],undefined,"#lq-msg");
+ // A BALANCE UNDER THE DEBT IS A PARTIAL, NOT A DEAD END. The contract has
+ // always allowed one -- at least MIN_LIQUIDATION_BPS of the debt, leaving
+ // the vault either cleared or still above MIN_DEBT -- and this button only
+ // ever offered the whole thing. Anyone holding less was sent to the pool,
+ // which hands the discount to depositors and leaves a liquidator who WANTED
+ // to act with nothing to do. With the pool at a fraction of total debt that
+ // is the commonest case there is, not an edge.
+ let repay=debt, part=false;
+ if(S.bal!==undefined&&S.bal<debt){
+  repay=lqPartial(debt,S.bal);
+  if(repay===null){
+   const least=(debt*(MIN_LIQ_BPS+10n))/10000n;
+   return note("err",`This vault owes ${fTHLR(debt)} and you hold ${fTHLR(S.bal)}. A part-liquidation has to clear at least ${fTHLR(least)} and still leave the ${fTHLR(MIN_DEBT)} minimum behind, and your balance cannot do both. Use the pool instead — it costs you only gas.`,"#lq-msg");
+  }
+  part=true;
+ }
+ if(!await ensureAllowance(repay,"#lq-msg")) return;
+ await send(part?"Part-liquidation":"Liquidation",V,"liquidate",[who,repay,Z,Z],undefined,"#lq-msg","ownliq");
 }
 
 /* ── wallet ─────────────────────────────────────────────────────────── */
