@@ -5,9 +5,9 @@ back to the landing page resolves inside the same CID.
 
 | | |
 |---|---|
-| CID | `bafybeifnzyk74bsuhk7z4gyrwe2jbcy2sjnlejti6kpz7gdyogvfdx4g3q` |
-| Pinned | 2026-12-26 |
-| Supersedes | `bafybeiajew…jjfq` (before part-liquidation and the liquidation error messages), and five before it |
+| CID | `bafybeigbnfkbxwhukwhecdpuxv6flffklxsyro4nem65y5h6h6dlk76xnm` |
+| Pinned | 2026-12-28 |
+| Supersedes | `bafybeifnzy…4g3q` (before the three corrected public claims), and six before it |
 | Name | `thaler-site` |
 | Contents | 25 files, 1.30 MB — landing at `/`, dapp at `/app/` |
 
@@ -25,7 +25,7 @@ zero CSP violations; the only console output was a browser extension
 arguing with another extension over `window.ethereum`. The only hosts the
 page contacts are the three PulseChain RPCs — no Google, no CDN.
 
-The dapp's own footer in this pin points at `bafybeiajew…jjfq`, the pin
+The dapp's own footer in this pin points at `bafybeifnzy…4g3q`, the pin
 before it. That is the deliberate lag described in `build-site.sh`: a page
 cannot contain the CID of the pin that contains it, so it points at the
 release that is already published and verifiable.
@@ -50,7 +50,7 @@ own headers. No service worker, so it also works inside a wallet's in-app
 browser, where service-worker gateways render blank.
 
 This CID is in that worker's `ALLOW` list and the worker is **deployed**
-(version `4fb8c4da`, 2026-12-26). The six superseded Thaler CIDs are kept
+(version `20cfc956`, 2026-12-28). The seven superseded Thaler CIDs are kept
 on purpose so links already in the wild keep resolving.
 
 The worker now also SETS what it strips from upstream. It had always
