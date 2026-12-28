@@ -441,7 +441,7 @@ footer b{color:var(--ink-dim);font-weight:500}
   <button class="btn sm" id="poke" disabled>Poke oracle</button>
  </div>
  <div id="pricewarn" class="msg warn" hidden></div>
- <p class="hint" style="margin-top:10px">Thaler has no keeper. The price only moves when somebody calls <code>poke()</code> — anyone may, once every 30 minutes. If minting ever stops because the price went stale, poking it starts it again.</p>
+ <p class="hint" style="margin-top:10px">Thaler has no keeper. Borrowing, withdrawing, redeeming and liquidating each advance the price as a side effect; <code>poke()</code> is how it advances when nobody is doing any of those — anyone may, once every 30 minutes. If minting ever stops because the price went stale, poking it starts it again.</p>
 
  <div class="grid side">
   <div class="card">

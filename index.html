@@ -561,9 +561,9 @@ if("IntersectionObserver" in window &&
           <tr><th scope="row">Smallest loan</th><td class="good">$5</td><td>About $2,000</td></tr>
           <tr><th scope="row">What borrowing costs</th><td class="good">1% a year, by the second</td><td>0.5–5% up front, whatever the term</td></tr>
           <tr><th scope="row">Held back from every borrower</th><td class="good">Nothing</td><td>A few hundred dollars, until you close</td></tr>
-          <tr><th scope="row">Can a solvent vault be force-closed?</th><td class="good">Never</td><td>Yes, if the system falls under 150%</td></tr>
+          <tr><th scope="row">Can a solvent vault be force-closed?</th><td class="good">Only by redemption, at face value</td><td>Yes, if the system falls under 150%</td></tr>
           <tr><th scope="row">Liquidation bonus</th><td class="good">2% rising to 5% over 3 hours</td><td>Flat, from the first block</td></tr>
-          <tr><th scope="row">Price feed</th><td class="good">Median of five pools, 3%/30min cap</td><td>One feed and a fallback</td></tr>
+          <tr><th scope="row">Price feed</th><td class="good">Reserve-weighted median, 3 pools minimum</td><td>One feed and a fallback</td></tr>
           <tr><th scope="row">Can the code be upgraded?</th><td>No</td><td>No</td></tr>
           <tr><th scope="row">Third-party audit</th><td class="bad">Not yet</td><td class="good">Usually yes</td></tr>
         </tbody>
@@ -582,7 +582,7 @@ if("IntersectionObserver" in window &&
       <div class="diff">
         <span class="k">No recovery mode</span>
         <h3>Your vault is judged on your vault</h3>
-        <p>Elsewhere, if the system as a whole drops below a threshold, positions that are perfectly solvent get force-closed for being below average. Thaler has no system-wide trigger. If you are above the line, you are safe.</p>
+        <p>Elsewhere, if the system as a whole drops below a threshold, positions that are perfectly solvent get force-closed for being below average. Thaler has no system-wide trigger: your own ratio is the only thing that can put you in front of a liquidator. Redemption is the one way a solvent vault can still be closed without you — a redeemer cancels your debt at face value and takes that much collateral at the oracle price, and anything left over stays yours to claim. It costs you the position, not the value.</p>
       </div>
       <div class="diff">
         <span class="k">1% / yr</span>
@@ -595,9 +595,9 @@ if("IntersectionObserver" in window &&
         <p>The reward for liquidating starts at 2% and matures to 5% over three hours. A momentary wick does not hand anyone a full bonus, and a borrower who tops up in time pays nothing.</p>
       </div>
       <div class="diff">
-        <span class="k">5 pools</span>
+        <span class="k">median</span>
         <h3>A price that is hard to push</h3>
-        <p>The oracle takes the median of five liquidity pools, not one, and can only move three percent every thirty minutes. Moving the price enough to matter means moving five markets and waiting.</p>
+        <p>The oracle takes a reserve-weighted median across the deep PulseX pools rather than any single one, and will not price at all on fewer than three of them. The weighting is what does the work: moving the median means moving more than half the counted depth, not the thinnest pool on the list. A fall is then committed at no more than three percent every thirty minutes, and only after a four-hour confirmation — slower than a rise, on purpose.</p>
       </div>
       <div class="diff">
         <span class="k">0 keys</span>
